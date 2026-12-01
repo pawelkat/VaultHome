@@ -29,7 +29,12 @@ data class ChatMessage(val role: String, val content: String)
  * Per-request sizing from the provider manifest. [maxTokens] `null` omits `max_tokens` (the server decides).
  * [skills] is the proposed `skills` request field; `null` omits it (vault only, today's behaviour).
  */
-data class ChatOptions(val maxTokens: Int? = null, val skills: List<String>? = null)
+data class ChatOptions(
+    val maxTokens: Int? = null,
+    val skills: List<String>? = null,
+    /** When set, sent as the OpenAI `model` field; otherwise `nitro` (Ask's current default). */
+    val model: String? = null,
+)
 data class ChatReply(val content: String, val model: String?)
 
 class NitroException(message: String, cause: Throwable? = null) : IOException(message, cause)
@@ -131,7 +136,7 @@ object ChatJson {
         val array = JSONArray()
         messages.forEach { array.put(JSONObject().put("role", it.role).put("content", it.content)) }
         val body = JSONObject()
-            .put("model", "nitro")
+            .put("model", options.model ?: "nitro")
             .put("messages", array)
             .put("stream", false)
             .put("temperature", 0.3)

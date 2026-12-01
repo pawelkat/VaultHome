@@ -121,4 +121,11 @@ class NitroClientTest {
         assertEquals("answer", ChatJson.stripThinking("reasoning...</think>answer"))
         assertEquals("plain", ChatJson.stripThinking("  plain "))
     }
+
+    @Test fun requestUsesOptionalModelOtherwiseNitro() {
+        val def = JSONObject(ChatJson.request(listOf(ChatMessage("user", "x"))))
+        assertEquals("nitro", def.getString("model"))
+        val named = JSONObject(ChatJson.request(listOf(ChatMessage("user", "x")), ChatOptions(model = "bonsai-2.5-27b-q2_0")))
+        assertEquals("bonsai-2.5-27b-q2_0", named.getString("model"))
+    }
 }

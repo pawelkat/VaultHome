@@ -51,6 +51,17 @@ sealed interface AskOutcome {
     ) : AskOutcome
 }
 
+/** Result of a multi-turn [AskOrchestrator.complete] call (no vault search). */
+sealed interface ChatRemote {
+    data class Ok(
+        val content: String,
+        val model: String?,
+        val host: String,
+        val sizingNote: String? = null,
+    ) : ChatRemote
+    data class Failed(val detail: String) : ChatRemote
+}
+
 /**
  * Ask flow: the chat providers chosen by [ProviderRouting] (pinned, else the auto-pick rule, then any other ready one;
  * no host is hardcoded first) are tried in turn with a short `/health`, then `/v1/chat/completions` sized from the
@@ -141,6 +152,48 @@ class AskOrchestrator(
         }
         AskOutcome.SearchOnly(skip, detail, local.unavailableReason, hits.citations, hits.error)
     }
+
+    /**
+     * Multi-turn chat on the same providers, health probe and `/v1/chat/completions` as [ask],
+     * but [messages] are sent as-is (no vault search, no [NitroPrompt]). Skills are omitted so
+     * this stays a plain conversation; [ChatOptions.model] is the provider's live `servesModel`
+     * (or advertised modelId) when one is known, otherwise the Ask default (`nitro`).
+     */
+    suspend fun complete(messages: List<ChatMessage>): ChatRemote {
+        require(messages.isNotEmpty()) { "Empty messages" }
+        val config = settings()
+        val routing = routing()
+        var notes = ""
+        routing.skipped.filter { it.reason != Availability.Disabled.label }.forEach { notes += "${it.provider.hostLabel}: ${it.reason}; " }
+        var detail = if (notes.isEmpty() && routing.order.isEmpty()) "No chat provider is enabled in Settings" else ""
+        for ((index, p) in routing.order.withIndex()) {
+            val (health, url) = probe(p)
+            onHealth(p.device, health == Health.Ok, describe(health))
+            val failure: String
+            when (health) {
+                Health.Ok -> {
+                    try {
+                        val (options, sizing) = ProviderRouting.options(p, config.skills)
+                        val modelId = p.servesModel ?: p.liveModel?.modelId
+                        val opts = options.copy(skills = null, model = modelId?.takeIf { it.isNotBlank() })
+                        val reply = nitro.chat(url, messages, opts)
+                        return ChatRemote.Ok(reply.content, reply.model, p.hostLabel, sizing)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failure = e.message ?: "chat failed"
+                    }
+                }
+                is Health.Loading -> { failure = health.detail }
+                is Health.Down -> { failure = health.reason }
+            }
+            if (index < routing.order.lastIndex) notes += "${p.hostLabel}: $failure; " else detail = failure
+        }
+        if (routing.order.isNotEmpty() && detail.isEmpty()) detail = "no answer"
+        detail = (notes + detail).trim().trimEnd(';').trim()
+        return ChatRemote.Failed(detail.ifEmpty { "No chat provider is enabled in Settings" })
+    }
+
 
     private fun describe(h: Health): String = when (h) {
         Health.Ok -> "up"

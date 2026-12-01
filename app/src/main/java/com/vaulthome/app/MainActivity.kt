@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
             val askViewModel: com.vaulthome.app.ask.AskViewModel = viewModel()
             val showDevices by com.vaulthome.app.devices.DevicesNav.open.collectAsStateWithLifecycle()
             val showProviders by com.vaulthome.app.ask.ProvidersNav.open.collectAsStateWithLifecycle()
+            val showChat by com.vaulthome.app.ui.ChatNav.open.collectAsStateWithLifecycle()
             val pickVaultTree = {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                     addFlags(
@@ -116,6 +117,13 @@ class MainActivity : ComponentActivity() {
                 // Home stays in a saveable slot so its note back stack & scroll survive Settings.
                 val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 when {
+                    showChat -> com.vaulthome.app.ui.ChatScreen(
+                        onBack = { com.vaulthome.app.ui.ChatNav.hide() },
+                        onOpenNote = { path ->
+                            com.vaulthome.app.ui.ChatNav.hide()
+                            openNote.value = path
+                        },
+                    )
                     showDevices -> com.vaulthome.app.ui.DevicesScreen(onBack = { com.vaulthome.app.devices.DevicesNav.hide() })
                     showProviders -> com.vaulthome.app.ui.ProvidersScreen(onBack = { com.vaulthome.app.ask.ProvidersNav.hide() })
                     showSettings -> SettingsScreen(
