@@ -406,6 +406,18 @@ private val SwitchMuted = Color(0xFF8A8A8A)
 private val RemoteInk = Color(0xFF9BC4F0)
 private val LocalInk = Color(0xFF5CC489)
 
+/** The "Remote · host" / "Local" badge: a tap always opens the Ask providers page ([AskBadge.onTap]). */
+@Composable
+internal fun AskProvidersBadge(label: String, ink: Color) {
+    Text(
+        label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+            .semantics { contentDescription = "Ask providers" }
+            .clickable { AskBadge.onTap() }
+            .background(Color(0xFF1A1A1A)).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
 /**
  * Compact "Search ◯ Ask" switch for the top bar (left of Settings). In Ask mode a small badge before it says where
  * the question goes (remote Nitro / local phone).
@@ -422,11 +434,7 @@ private fun CompactAskSwitch(askMode: Boolean, target: AskTarget, onMode: (Boole
             val current = remember(settingsNow, providers, healthNow) { graph.askOrchestrator.routing().order.firstOrNull() }
             val host = current?.hostLabel ?: "none available"
             val (label, ink) = AskBadge.label(target, host) to if (target == AskTarget.Remote) RemoteInk else LocalInk
-            Text(
-                label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { com.vaulthome.app.ask.ProvidersNav.show() }
-                    .background(Color(0xFF1A1A1A)).padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            AskProvidersBadge(label, ink)
             Spacer(Modifier.width(6.dp))
         }
         Text(
