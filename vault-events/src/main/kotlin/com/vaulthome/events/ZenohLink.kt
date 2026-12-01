@@ -122,6 +122,22 @@ class ZenohLink private constructor(private val session: Session, private val de
         return handle
     }
 
+    override fun put(key: String, payload: String): Boolean {
+        val ke = KeyExpr.tryFrom(key).getOrNull() ?: return false
+        return session.put(ke, ZBytes.from(payload), qos = QoS(congestionControl = CongestionControl.BLOCK)).isSuccess
+    }
+
+    private val keySubs = ArrayList<Subscriber<Unit>>()
+
+    override fun subscribeKey(keyExpr: String, onSample: (String, String) -> Unit): AutoCloseable? {
+        val ke = KeyExpr.tryFrom(keyExpr).getOrThrow()
+        val sub = session.declareSubscriber(ke, Callback<Sample> { s ->
+            if (s.kind == SampleKind.PUT) onSample(s.keyExpr.toString(), s.payload.toString())
+        }).getOrThrow()
+        synchronized(keySubs) { keySubs.add(sub) }
+        return AutoCloseable { runCatching { sub.close() } }
+    }
+
     override fun call(selector: String, payload: String?, timeoutMs: Long): String? {
         val out = AtomicReference<String?>(null)
         val done = CountDownLatch(1)
@@ -241,6 +257,7 @@ class ZenohLink private constructor(private val session: Session, private val de
         runCatching { hubPresenceSub?.close() }
         hubPresenceSub = null
         synchronized(livelinessSubs) { livelinessSubs.forEach { runCatching { it.close() } }; livelinessSubs.clear() }
+        synchronized(keySubs) { keySubs.forEach { runCatching { it.close() } }; keySubs.clear() }
         runCatching { presenceToken?.close() }
         presenceToken = null
         runCatching { presenceQueryable?.close() }

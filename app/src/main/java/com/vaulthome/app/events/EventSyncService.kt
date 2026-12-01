@@ -171,11 +171,17 @@ class EventSyncService : Service() {
             onNotices = { n -> if (settings.notifySynced) notifier.post(n) },
             // TowerX power board + TowerX agent tokens for Settings and Ask (vault note `Grok Bot - TowerX power`).
             // Plus every device's presence token: the Ask providers panel follows joins/leaves and reads `vault/caps/<device>`.
-            watchTokens = com.vaulthome.app.towerx.TowerXKeys.WATCH + com.vaulthome.events.Presence.WILDCARD,
+            // Doorbell workers (`vault/workers/*`): the Providers page joins LlamaSwitch workers to caps by hostedOn.
+            watchTokens = com.vaulthome.app.towerx.TowerXKeys.WATCH + com.vaulthome.events.Presence.WILDCARD +
+                com.vaulthome.app.ask.WorkerSnapshot.WILDCARD,
             onToken = { key, alive ->
                 com.vaulthome.app.towerx.TowerXMonitor.onToken(key, alive)
                 com.vaulthome.app.ask.ProviderMonitor.onToken(key, alive)
+                com.vaulthome.app.ask.LlamaSwitchMonitor.onToken(key, alive)
             },
+            // Worker snapshot puts (Idle/Busy) and terminal doorbell callbacks for this app's requests.
+            watchKeys = listOf(com.vaulthome.app.ask.WorkerSnapshot.WILDCARD, com.vaulthome.app.ask.Doorbell.CALLBACK_KEY),
+            onKeySample = { key, payload -> com.vaulthome.app.ask.LlamaSwitchMonitor.onSample(key, payload) },
         )
         engine = e
         com.vaulthome.app.towerx.TowerXMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
@@ -183,6 +189,9 @@ class EventSyncService : Service() {
         com.vaulthome.app.ask.ProviderMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.querier = { sel, payload, ms -> e.callAll(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.onSessionStarted()
+        com.vaulthome.app.ask.LlamaSwitchMonitor.putter = { key, payload -> e.put(key, payload) }
+        com.vaulthome.app.ask.LlamaSwitchMonitor.querier = { sel, payload, ms -> e.callAll(sel, payload, ms) }
+        com.vaulthome.app.ask.LlamaSwitchMonitor.onSessionStarted()
         running = settings
         if (settings.mode == LinkMode.ROUTER) acquireWakeLock() else releaseWakeLock()
         mutable.value = EventSyncState(running = true, status = e.status, endpoint = endpoint(link.connect), fromVault = fromVault())
@@ -245,6 +254,9 @@ class EventSyncService : Service() {
         com.vaulthome.app.ask.ProviderMonitor.caller = null
         com.vaulthome.app.ask.ProviderMonitor.querier = null
         com.vaulthome.app.ask.ProviderMonitor.onSessionClosed()
+        com.vaulthome.app.ask.LlamaSwitchMonitor.putter = null
+        com.vaulthome.app.ask.LlamaSwitchMonitor.querier = null
+        com.vaulthome.app.ask.LlamaSwitchMonitor.onSessionClosed()
         engine?.stop()
         engine = null
         running = null

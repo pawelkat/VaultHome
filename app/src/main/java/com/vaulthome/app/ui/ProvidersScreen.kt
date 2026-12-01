@@ -61,6 +61,10 @@ fun ProvidersScreen(onBack: () -> Unit) {
     val suffix = com.vaulthome.app.ask.TailnetUrls.suffix(ev.connect)
     val ps by ProviderMonitor.state.collectAsStateWithLifecycle()
     val health by ProviderHealth.state.collectAsStateWithLifecycle()
+    val llama by com.vaulthome.app.ask.LlamaSwitchMonitor.state.collectAsStateWithLifecycle()
+    LaunchedEffect(ps.session) {
+        if (ps.session) withContext(Dispatchers.IO) { com.vaulthome.app.ask.LlamaSwitchMonitor.fetchAllWorkers() }
+    }
 
     // Refresh caps (Zenoh / cache / HTTP) once on open, then probe /health while the page is shown.
     LaunchedEffect(loaded.registry, suffix) {
@@ -134,6 +138,7 @@ fun ProvidersScreen(onBack: () -> Unit) {
                         .padding(start = 40.dp)
                         .clickable { CapsViewer.show(p.device) },
                 )
+                com.vaulthome.app.ask.LlamaSwitchJoin.forProvider(p, llama.workers.values)?.let { ModelSwitchPanel(it, llama) }
                 // Outside the selectable row so toggling it does not also pin the provider.
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 40.dp)) {
                     Switch(
