@@ -72,6 +72,10 @@ class SyncEngine(
     private val watchTokens: List<String> = emptyList(),
     /** `(key, alive)` for [watchTokens]; every key is reported `false` when the session closes. Transport thread. */
     private val onToken: (String, Boolean) -> Unit = { _, _ -> },
+    /** Plain subscriber keys declared on every session (e.g. the `vault/workers/` wildcard, `vault/callback/vaulthome`). */
+    private val watchKeys: List<String> = emptyList(),
+    /** `(key, payload)` for [watchKeys]. Transport thread. */
+    private val onKeySample: (String, String) -> Unit = { _, _ -> },
 ) {
     init {
         core.log = log
@@ -130,6 +134,9 @@ class SyncEngine(
 
     /** Every reply to [selector], with each reply keyexpr. Empty when disconnected or nobody answered. */
     fun callAll(selector: String, payload: String?, timeoutMs: Long): List<QueryReply> = link?.callAll(selector, payload, timeoutMs) ?: emptyList()
+
+    /** Put [payload] on [key] on the current session from the caller's thread; `false` = not connected or failed. */
+    fun put(key: String, payload: String): Boolean = runCatching { link?.put(key, payload) ?: false }.getOrDefault(false)
 
     fun catchUpNow() = worker.execute { guarded("catch-up") { catchUpOrSchedule() } }
 
@@ -193,6 +200,13 @@ class SyncEngine(
                 l.subscribeLiveliness(k, onToken)
             } catch (e: Throwable) {
                 log("liveliness $k subscribe failed: $e")
+            }
+        }
+        for (k in watchKeys) {
+            try {
+                l.subscribeKey(k, onKeySample)
+            } catch (e: Throwable) {
+                log("subscriber $k failed: $e")
             }
         }
         if (options.hubWaitMs > 0 && !hubPresent.get()) {

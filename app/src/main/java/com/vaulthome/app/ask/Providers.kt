@@ -54,6 +54,14 @@ data class Provider(
     val capsAtMs: Long? = null,
     /** True when this is last-known caps (device left, session down, or Zenoh missed and cache was used). */
     val capsStale: Boolean = false,
+    /** `servesModel` (model loaded now), as the IRI local name; null when not advertised. */
+    val servesModel: String? = null,
+    /** `availableModel` allowlist, resolved against the document's `ChatModel` nodes, in advertised order. */
+    val availableModels: List<ChatModelInfo> = emptyList(),
+    /** The [servesModel] node (or a minimal stand-in when the document has none). */
+    val liveModel: ChatModelInfo? = null,
+    /** Path-free `llama-server …` line: `launchCommand`, else the comment's `Command:` sentence. */
+    val launchCommand: String? = null,
 ) {
     val isChat: Boolean get() = kind == KIND_CHAT && transport == TRANSPORT_PROXY
 
@@ -104,20 +112,35 @@ object ProviderManifest {
         val root = JSONObject(json)
         require(root.optInt("schemaVersion", -1) == SCHEMA) { "unsupported caps schemaVersion ${root.opt("schemaVersion")}" }
         val arr = root.optJSONArray("@graph") ?: JSONArray()
-        (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { provider(it) } }
+        val nodes = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        val models = nodes.mapNotNull(CapsModels::node).associateBy { it.key }
+        // ChatModel (and any other non-provider) nodes in @graph are not providers.
+        nodes.mapNotNull { provider(it, models) }
     }
 
-    private fun provider(o: JSONObject): Provider? {
+    private val PROVIDER_KINDS = setOf(Provider.KIND_CHAT, Provider.KIND_EMBEDDING)
+
+    private fun provider(o: JSONObject, models: Map<String, ChatModelInfo>): Provider? {
         val id = localName(stringOrFirst(o, "@id")).takeIf { it.isNotBlank() } ?: return null
         val kind = localName(stringOrFirst(o, "@type")).takeIf { it.isNotBlank() } ?: return null
+        if (kind !in PROVIDER_KINDS) return null
         val hosted = o.optJSONObject("hostedOn")
         val device = hosted?.optString("deviceId")?.takeIf { it.isNotBlank() } ?: return null
+        val comment = o.optString("comment")
+        fun model(key: String) = models[key]?.takeIf { it.device == device } ?: CapsModels.node(
+            JSONObject().put("@id", key).put("@type", "ChatModel").put("hostedOn", JSONObject().put("deviceId", device)),
+        )
+        val serves = localName(stringOrFirst(o, "servesModel")).ifBlank { null }
+        val available = strings(o.optJSONArray("availableModel")).map(::localName).distinct().mapNotNull(::model)
+        val live = serves?.let(::model)?.let { m ->
+            if (models[m.key] == null) CapsModels.liveLabelFromComment(comment)?.let { m.copy(label = it) } ?: m else m
+        }
         return Provider(
             id = id,
             device = device,
             kind = kind,
             title = o.optString("label").ifBlank { id },
-            description = o.optString("comment"),
+            description = comment,
             skills = strings(o.optJSONArray("providesSkill")).map(::localName),
             endpoint = o.optString("endpointUrl"),
             transport = localName(o.optString("transport")),
@@ -127,6 +150,10 @@ object ProviderManifest {
             nCtx = positive(o, "nCtx"),
             maxTokensSuggest = positive(o, "maxTokensSuggest"),
             linkBase = o.optString("linkBase").ifBlank { null },
+            servesModel = serves,
+            availableModels = available,
+            liveModel = live,
+            launchCommand = CapsModels.command(o.optString("launchCommand").ifBlank { null }, comment),
         )
     }
 

@@ -122,12 +122,14 @@ fun DevicesScreen(onBack: () -> Unit) {
                     } else {
                         "caps devices.json"
                     }
-                    Text(
-                        capsLine,
-                        color = Muted,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.clickable { CapsViewer.show(d.id) },
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(capsLine, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        // Raw JSON-LD only behind this explicit action.
+                        Text(
+                            "raw caps", color = Ink, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.clickable { CapsViewer.show(d.id) },
+                        )
+                    }
                 }
                 resolved?.let { r ->
                     Text("chat proxy  ${r.primary}" + if (r.source == com.vaulthome.app.ask.UrlSource.Derived) " (derived)" else " (${r.source.name.lowercase()})", color = Muted, style = MaterialTheme.typography.bodySmall)

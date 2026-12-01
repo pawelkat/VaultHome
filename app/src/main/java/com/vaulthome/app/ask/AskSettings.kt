@@ -85,6 +85,14 @@ object AskBadge {
         AskTarget.Remote -> "Remote · $host"
         AskTarget.Local -> "Local · on-device"
     }
+
+    /**
+     * The one thing a tap on the Ask badge (the "Ask providers" icon) does: open the provider selection page.
+     * Never the raw caps JSON sheet, whatever the target, the routed provider or the caps shape. The raw JSON-LD
+     * is only behind the explicit "Show caps JSON" action on that page. Regression: 2e3ace8 (PR #13) routed a
+     * Remote tap to the caps sheet; the fix 598b9ca landed one second after #13 merged and never reached main.
+     */
+    fun onTap() = ProvidersNav.show()
 }
 
 class AskSettingsStore(context: Context) {

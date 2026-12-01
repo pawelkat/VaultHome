@@ -76,6 +76,18 @@ interface EventLink : AutoCloseable {
         return listOf(QueryReply(selector, text))
     }
 
+    /**
+     * Put a UTF-8 [payload] on [key] (e.g. a doorbell request on `vault/request/<worker>`), congestion control
+     * BLOCK. `false` = not sent (no session or unsupported). Default: unsupported.
+     */
+    fun put(key: String, payload: String): Boolean = false
+
+    /**
+     * Plain subscriber on [keyExpr] (e.g. the `vault/workers/` wildcard, `vault/callback/<bot>`): [onSample] gets
+     * `(key, UTF-8 payload)` on a transport thread. `null` = unsupported.
+     */
+    fun subscribeKey(keyExpr: String, onSample: (String, String) -> Unit): AutoCloseable? = null
+
     /** Routers this session is linked to right now. */
     fun routerCount(): Int
 
