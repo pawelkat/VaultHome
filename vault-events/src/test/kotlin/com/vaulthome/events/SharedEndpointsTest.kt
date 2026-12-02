@@ -1,6 +1,7 @@
 package com.vaulthome.events
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -142,5 +143,12 @@ class SharedEndpointsTest {
         )
         assertTrue(SharedEndpoints.isEndpoint("tcp/n910c.tailf52603.ts.net:7447"))
         assertTrue(SharedEndpoints.isEndpoint("TCP/n910c.tailf52603.ts.net:7447"))
+    }
+
+    @Test
+    fun defaultNitroNoteDoesNotClaimLidSleep() {
+        val nitro = SharedEndpoints.DEFAULT_ROUTERS.single { it.id == "nitro5" }
+        assertEquals("Nitro WSL zenohd", nitro.note)
+        assertFalse(nitro.note.orEmpty().contains("lid", ignoreCase = true))
     }
 }

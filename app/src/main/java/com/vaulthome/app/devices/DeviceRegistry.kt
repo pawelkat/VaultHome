@@ -156,7 +156,7 @@ object DeviceRegistryJson {
         listOf(
             RegDevice(
                 id = "nitro5", name = "Nitro 5", kind = RegDevice.KIND_PC,
-                note = "Chat proxy via Tailscale Serve; sleeps when the lid closes.",
+                note = "Chat proxy via Tailscale Serve.",
             ),
             RegDevice(
                 id = "towerx", name = "TowerX", kind = RegDevice.KIND_PC,

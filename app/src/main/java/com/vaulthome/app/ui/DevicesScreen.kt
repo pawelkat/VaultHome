@@ -1,7 +1,6 @@
 package com.vaulthome.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -122,14 +121,9 @@ fun DevicesScreen(onBack: () -> Unit) {
                     } else {
                         "caps devices.json"
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(capsLine, color = Muted, style = MaterialTheme.typography.bodySmall)
-                        // Raw JSON-LD only behind this explicit action.
-                        Text(
-                            "raw caps", color = Ink, style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.clickable { CapsViewer.show(d.id) },
-                        )
-                    }
+                    // Raw JSON-LD only behind this explicit action; the source line ellipsizes so
+                    // "raw caps" stays on one line instead of stacking vertically when squeezed.
+                    DeviceCapsActionRow(capsLine, onShowCaps = { CapsViewer.show(d.id) })
                 }
                 resolved?.let { r ->
                     Text("chat proxy  ${r.primary}" + if (r.source == com.vaulthome.app.ask.UrlSource.Derived) " (derived)" else " (${r.source.name.lowercase()})", color = Muted, style = MaterialTheme.typography.bodySmall)

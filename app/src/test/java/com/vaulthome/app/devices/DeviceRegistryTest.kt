@@ -91,6 +91,8 @@ class DeviceRegistryTest {
         assertTrue(board.isPowerBoard)
         assertEquals("devices/towerx-power", board.liveliness)
         assertEquals("note4c", board.via)
+        assertEquals("Chat proxy via Tailscale Serve.", nitro.note)
+        assertFalse(nitro.note.orEmpty().contains("lid", ignoreCase = true))
     }
 
     // ---- fallback order: vault file, last good cache, built-in defaults

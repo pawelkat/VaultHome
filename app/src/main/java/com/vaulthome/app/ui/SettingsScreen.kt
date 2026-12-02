@@ -166,13 +166,13 @@ private fun X4SettingsSection() {
     com.vaulthome.app.x4.X4Settings.addressProblem(com.vaulthome.app.x4.X4Settings.normalizeAddress(address))?.let {
         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { save() }) { Text("Save & scan") }
+    ActionButtonRow {
+        OutlinedButton(onClick = { save() }) { SingleLineButtonText("Save & scan") }
         TextButton(onClick = {
             name = com.vaulthome.app.x4.X4Ble.DEFAULT_NAME
             address = com.vaulthome.app.x4.X4Ble.DEFAULT_ADDRESS
             save()
-        }) { Text("Defaults") }
+        }) { SingleLineButtonText("Defaults") }
     }
     Text(com.vaulthome.app.x4.X4Text.detect(state.detect), color = Color(0xFF8A8A8A))
     Text(
