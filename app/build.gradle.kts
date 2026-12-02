@@ -108,3 +108,42 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+
+// Spike: the UniFFI native lib is built by tools/build-vault-graph.sh and is gitignored
+// (same idea as VaultSearch's cargo-ndk output — not committed). Fail debug packaging if
+// it is missing, and again after the APK is built so a stale intermediates tree cannot
+// ship an APK without it.
+afterEvaluate {
+tasks.named("packageDebug").configure {
+    val jniSo = file("src/debug/jniLibs/arm64-v8a/libvault_graph.so")
+    doFirst {
+        if (!jniSo.isFile) {
+            throw GradleException(
+                "Missing ${jniSo.path} — a debug APK would ship without Oxigraph. " +
+                    "From the VaultHome repo run: tools/build-vault-graph.sh rocksdb"
+            )
+        }
+    }
+    doLast {
+        val apk = layout.buildDirectory.get().asFile.resolve("outputs/apk/debug/app-debug.apk")
+        check(apk.isFile) { "packageDebug did not produce $apk" }
+        // Avoid java.util in this .kts — the `java` extension shadows java.util.
+        val listing = providers.exec {
+            commandLine("unzip", "-Z1", apk.absolutePath)
+        }.standardOutput.asText.get()
+        val names = listing.lines().toSet()
+        val required = listOf(
+            "lib/arm64-v8a/libvault_graph.so",
+            "lib/arm64-v8a/libjnidispatch.so",
+        )
+        val missing = required.filter { it !in names }
+        if (missing.isNotEmpty()) {
+            val present = names.filter { it.endsWith(".so") }.sorted()
+            throw GradleException(
+                "Debug APK is missing ${missing.joinToString()}. Native libs present: $present"
+            )
+        }
+    }
+}
+}

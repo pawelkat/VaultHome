@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the debug-only Oxigraph spike library (VaultSearch crates/vault-graph) for arm64-v8a, strips it,
-# copies it to app/src/debug/jniLibs/ and regenerates the Kotlin bindings.
+# copies it to app/src/debug/jniLibs/ (gitignored) and regenerates the Kotlin bindings.
+# assembleDebug / packageDebug fail if the .so is missing from jniLibs or from the APK.
 #   tools/build-vault-graph.sh [mem|rocksdb] [VaultSearch checkout, default ../VaultSearch-oxigraph]
 # Needs: rustup target aarch64-linux-android, cargo-ndk, ANDROID_NDK_HOME, and for `rocksdb` a libclang
 # (LIBCLANG_PATH) for bindgen.

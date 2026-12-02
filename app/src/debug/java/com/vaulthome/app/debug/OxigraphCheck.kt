@@ -51,7 +51,13 @@ fun OxigraphCheckSection() {
     var events by remember { mutableStateOf(20_000) }
     var running by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf("") }
-    val rocks = remember { runCatching { graphHasRocksdb() }.getOrNull() }
+    val load = remember { OxigraphNative.load(ctx) }
+    val rocks = remember(load) {
+        load.fold(
+            onSuccess = { runCatching { graphHasRocksdb() } },
+            onFailure = { Result.failure(it) },
+        )
+    }
 
     Text("Oxigraph check (debug)", style = MaterialTheme.typography.titleMedium, color = Ink)
     Text(
@@ -59,12 +65,21 @@ fun OxigraphCheckSection() {
             "through UniFFI and times a few queries. Nothing is written to the vault.",
         color = Muted, style = MaterialTheme.typography.bodySmall,
     )
-    when (rocks) {
-        null -> Text("Native library vault_graph is not in this APK (build it with tools/build-vault-graph.sh).", color = MaterialTheme.colorScheme.error)
-        else -> {
-            Text("Library: Oxigraph ${graphOxigraphVersion()}, RocksDB ${if (rocks) "included" else "not included"}", color = Muted)
+    rocks.fold(
+        onFailure = { err ->
+            Text(
+                "Native library failed to load.\n" +
+                    "${err::class.java.simpleName}: ${err.message}\n" +
+                    (err.cause?.let { "cause: ${it::class.java.simpleName}: ${it.message}\n" } ?: "") +
+                    "If libvault_graph.so is missing from the APK, rebuild with tools/build-vault-graph.sh rocksdb.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        },
+        onSuccess = { hasRocks ->
+            Text("Library: Oxigraph ${graphOxigraphVersion()}, RocksDB ${if (hasRocks) "included" else "not included"}", color = Muted)
             Choice("In-memory store", !onDisk) { onDisk = false }
-            Choice(if (rocks) "RocksDB on-disk store (app cache dir)" else "RocksDB on-disk (not in this build)", onDisk, enabled = rocks) { onDisk = true }
+            Choice(if (hasRocks) "RocksDB on-disk store (app cache dir)" else "RocksDB on-disk (not in this build)", onDisk, enabled = hasRocks) { onDisk = true }
             Text("Synthetic dated events (xsd:dateTime filter test; the ontology has none)", color = Muted, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0, 20_000, 100_000).forEach { n ->
@@ -79,7 +94,7 @@ fun OxigraphCheckSection() {
                     report = "Running…"
                     scope.launch {
                         report = withContext(Dispatchers.Default) {
-                            runCatching { runCheck(ctx, onDisk && rocks, events) }
+                            runCatching { runCheck(ctx, onDisk && hasRocks, events) }
                                 .getOrElse { "FAILED: ${it::class.java.simpleName}: ${it.message}\n${it.stackTraceToString().take(1500)}" }
                         }
                         running = false
@@ -95,8 +110,8 @@ fun OxigraphCheckSection() {
                     Text(report, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
