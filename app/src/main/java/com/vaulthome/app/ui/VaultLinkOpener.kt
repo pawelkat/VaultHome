@@ -8,6 +8,7 @@ import com.vaulthome.app.ask.ProviderMonitor
 import com.vaulthome.app.ask.TailnetUrls
 import com.vaulthome.app.markdown.VaultLinks
 import com.vaulthome.app.markdown.WikiLinks
+import com.vaulthome.app.vault.VaultFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,7 +38,7 @@ object VaultLinkOpener {
             val graph = (context.applicationContext as VaultHomeApp).graph
             val bases = linkBases(context)
             val resolved = withContext(Dispatchers.IO) {
-                val paths = graph.database.chunks().allNotes().map { it.path }
+                val paths = openablePaths(graph)
                 VaultLinks.resolve(raw, paths, bases)
                     ?: filesystemMatch(graph, VaultLinks.candidate(raw, bases))
             }
@@ -56,7 +57,7 @@ object VaultLinkOpener {
         scope.launch {
             val graph = (context.applicationContext as VaultHomeApp).graph
             val resolved = withContext(Dispatchers.IO) {
-                val paths = graph.database.chunks().allNotes().map { it.path }
+                val paths = openablePaths(graph)
                 WikiLinks.resolve(target, paths) ?: filesystemMatch(graph, target)
             }
             when {
@@ -70,7 +71,13 @@ object VaultLinkOpener {
     private fun filesystemMatch(graph: com.vaulthome.app.AppGraph, candidate: String?): String? {
         val t = candidate?.substringBefore('#')?.substringBefore('|')?.trim()?.trimStart('/') ?: return null
         if (t.isEmpty()) return null
-        val tried = listOf(t, "$t.md", "$t.markdown").distinct()
-        return tried.firstOrNull { graph.reader.findByPath(it) != null }
+        return VaultFiles.openCandidates(t).firstOrNull { graph.reader.findByPath(it) != null }
+    }
+
+    /** Indexed markdown plus any .ttl files on disk, so ontology links resolve even before a reindex. */
+    private suspend fun openablePaths(graph: com.vaulthome.app.AppGraph): List<String> {
+        val notes = graph.database.chunks().allNotes().map { it.path }
+        val ttl = graph.reader.scanTurtle().map { it.relativePath }
+        return if (ttl.isEmpty()) notes else notes + ttl
     }
 }

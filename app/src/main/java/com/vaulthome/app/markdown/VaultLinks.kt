@@ -62,7 +62,7 @@ object VaultLinks {
             }
         }
         val bare = s.substringBefore('#').substringBefore('?')
-        return if (bare.endsWith(".md", ignoreCase = true) || bare.endsWith(".markdown", ignoreCase = true)) clean(s) else null
+        return if (hasNoteExt(bare)) clean(s) else null
     }
 
     /**
@@ -123,7 +123,8 @@ object VaultLinks {
     private fun looksLikeUrlPath(candidate: String) = candidate.contains('/') || hasNoteExt(candidate)
 
     private fun hasNoteExt(p: String) =
-        p.endsWith(".md", ignoreCase = true) || p.endsWith(".markdown", ignoreCase = true)
+        p.endsWith(".md", ignoreCase = true) || p.endsWith(".markdown", ignoreCase = true) ||
+            p.endsWith(".ttl", ignoreCase = true)
 
     private fun key(p: String): String? {
         val t = p.trim().trimStart('/').removeSuffix(".md").removeSuffix(".markdown").lowercase()
