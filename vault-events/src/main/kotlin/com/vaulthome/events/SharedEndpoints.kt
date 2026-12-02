@@ -81,7 +81,7 @@ object SharedEndpoints {
     /** Planned or running Zenoh routers used only to seed a missing endpoints.json. Not every tailnet host. */
     val DEFAULT_ROUTERS: List<RouterEntry> = listOf(
         RouterEntry("note4c", "tcp/n910c.tailf52603.ts.net:7447", tailnetName = "n910c.tailf52603.ts.net", note = "Always-on Zenoh router on note4c (SM-N910C). MagicDNS is n910c, not note4."),
-        RouterEntry("nitro5", "tcp/nitro5.tailf52603.ts.net:7447", tailnetName = "nitro5.tailf52603.ts.net", note = "Nitro WSL zenohd; sleeps when the lid closes"),
+        RouterEntry("nitro5", "tcp/nitro5.tailf52603.ts.net:7447", tailnetName = "nitro5.tailf52603.ts.net", note = "Nitro WSL zenohd"),
         RouterEntry(
             "box", endpoint = null, tailnetName = "grokbot-user-155710816.tailf52603.ts.net", dialable = false,
             note = "Grok Bot box hub (stores events). Outbound-only: it dials routers listed here or in VAULT_EVENTS_HUB_CONNECT. Not a connect endpoint.",

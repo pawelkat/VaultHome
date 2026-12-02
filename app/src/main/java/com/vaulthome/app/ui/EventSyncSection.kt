@@ -307,12 +307,12 @@ fun EventSyncSection(onGrantVaultWrite: () -> Unit, onRequestNotifications: () -
         }) { Text("Battery optimization settings") }
     }
     problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ActionButtonRow {
         OutlinedButton(enabled = problem == null, onClick = { apply(settings.enabled) }) {
-            Text(if (settings.enabled) "Save & restart" else "Save")
+            SingleLineButtonText(if (settings.enabled) "Save & restart" else "Save")
         }
         if (settings.enabled && svc.running) {
-            OutlinedButton(onClick = { EventSyncService.syncNow(ctx) }) { Text("Catch up now") }
+            OutlinedButton(onClick = { EventSyncService.syncNow(ctx) }) { SingleLineButtonText("Catch up now") }
         }
         OutlinedButton(onClick = {
             device = EventSyncSettings.DEFAULT_DEVICE
@@ -322,7 +322,7 @@ fun EventSyncSection(onGrantVaultWrite: () -> Unit, onRequestNotifications: () -
             tailnet = EventSyncSettings.DEFAULT_TAILNET_NAME
             notify = true
             useShared = true
-        }) { Text("Defaults") }
+        }) { SingleLineButtonText("Defaults") }
     }
     Text(RouterListStatus.statusLine(settings.enabled, svc, dialed.map { it.endpoint }, fromVault = vaultRows.size), color = Ink, style = MaterialTheme.typography.bodySmall)
     svc.status.lastEvent?.let { ev ->
