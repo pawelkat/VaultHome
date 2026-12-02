@@ -4,8 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Debug
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.sp
 import com.pawelkat.vaultgraph.VaultGraph
 import com.pawelkat.vaultgraph.graphBenchIris
 import com.pawelkat.vaultgraph.graphBenchQueries
-import com.pawelkat.vaultgraph.graphHasRocksdb
 import com.pawelkat.vaultgraph.graphOxigraphVersion
 import com.vaulthome.app.VaultHomeApp
 import com.vaulthome.app.ui.Ink
@@ -42,7 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Debug-only Settings entry: loads the .ttl files under the vault Ontology folder into Oxigraph and times queries. */
+/** Debug-only Settings entry: loads the vault Ontology folder into Oxigraph and times queries. */
 @Composable
 fun OxigraphCheckSection() {
     val ctx = LocalContext.current
@@ -51,12 +50,10 @@ fun OxigraphCheckSection() {
     var events by remember { mutableStateOf(20_000) }
     var running by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf("") }
-    val load = remember { OxigraphNative.load(ctx) }
-    val rocks = remember(load) {
-        load.fold(
-            onSuccess = { runCatching { graphHasRocksdb() } },
-            onFailure = { Result.failure(it) },
-        )
+    val state = remember {
+        OxigraphNative.prepare(ctx).also {
+            Log.i(OxigraphNative.TAG, it.log)
+        }
     }
 
     Text("Oxigraph check (debug)", style = MaterialTheme.typography.titleMedium, color = Ink)
@@ -65,53 +62,88 @@ fun OxigraphCheckSection() {
             "through UniFFI and times a few queries. Nothing is written to the vault.",
         color = Muted, style = MaterialTheme.typography.bodySmall,
     )
-    rocks.fold(
-        onFailure = { err ->
+
+    if (state.activeLib != null) {
+        val version = runCatching { graphOxigraphVersion() }.getOrElse { "?" }
+        Text(
+            "Active lib: ${state.activeLib}. Oxigraph $version, RocksDB ${if (state.hasRocksdb) "available" else "not in this library"}.",
+            color = Ink, style = MaterialTheme.typography.bodySmall,
+        )
+        if (!state.hasRocksdb) {
             Text(
-                "Native library failed to load.\n" +
-                    "${err::class.java.simpleName}: ${err.message}\n" +
-                    (err.cause?.let { "cause: ${it::class.java.simpleName}: ${it.message}\n" } ?: "") +
-                    "If libvault_graph.so is missing from the APK, rebuild with tools/build-vault-graph.sh rocksdb.",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
+                "The RocksDB-capable library did not load; running the in-memory store only. See the log below.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             )
-        },
-        onSuccess = { hasRocks ->
-            Text("Library: Oxigraph ${graphOxigraphVersion()}, RocksDB ${if (hasRocks) "included" else "not included"}", color = Muted)
-            Choice("In-memory store", !onDisk) { onDisk = false }
-            Choice(if (hasRocks) "RocksDB on-disk store (app cache dir)" else "RocksDB on-disk (not in this build)", onDisk, enabled = hasRocks) { onDisk = true }
-            Text("Synthetic dated events (xsd:dateTime filter test; the ontology has none)", color = Muted, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0, 20_000, 100_000).forEach { n ->
-                    if (events == n) Button(onClick = { events = n }) { Text("$n") }
-                    else OutlinedButton(onClick = { events = n }) { Text("$n") }
-                }
+        }
+        Choice("In-memory store", !onDisk) { onDisk = false }
+        Choice(
+            if (state.hasRocksdb) "RocksDB on-disk store (app cache dir)" else "RocksDB on-disk (library did not load)",
+            onDisk,
+            enabled = state.hasRocksdb,
+        ) { onDisk = true }
+        Text("Synthetic dated events (xsd:dateTime filter test; the ontology has none)", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0, 20_000, 100_000).forEach { n ->
+                if (events == n) Button(onClick = { events = n }) { Text("$n") }
+                else OutlinedButton(onClick = { events = n }) { Text("$n") }
             }
-            Button(
-                enabled = !running,
-                onClick = {
-                    running = true
-                    report = "Running…"
-                    scope.launch {
-                        report = withContext(Dispatchers.Default) {
-                            runCatching { runCheck(ctx, onDisk && hasRocks, events) }
-                                .getOrElse { "FAILED: ${it::class.java.simpleName}: ${it.message}\n${it.stackTraceToString().take(1500)}" }
-                        }
-                        running = false
+        }
+        Button(
+            enabled = !running,
+            onClick = {
+                running = true
+                report = "Running…"
+                scope.launch {
+                    report = withContext(Dispatchers.Default) {
+                        runCatching { runCheck(ctx, onDisk && state.hasRocksdb, events) }
+                            .getOrElse {
+                                val text = "FAILED: ${OxigraphNative.chainText(it)}"
+                                Log.e(OxigraphNative.TAG, text, it)
+                                text
+                            }
                     }
-                },
-            ) { Text(if (running) "Running…" else "Run check") }
-            if (report.isNotEmpty()) {
-                OutlinedButton(onClick = {
-                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                        .setPrimaryClip(ClipData.newPlainText("oxigraph-check", report))
-                }) { Text("Copy report") }
-                SelectionContainer {
-                    Text(report, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+                    running = false
                 }
-            }
-        },
-    )
+            },
+        ) { Text(if (running) "Running…" else "Run check") }
+    } else {
+        Text(
+            "Native library failed to load. The selectable log below has the exception, cause chain and diagnostics.",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    val copyText = buildString {
+        appendLine(state.log)
+        if (report.isNotEmpty()) {
+            appendLine()
+            appendLine("--- report ---")
+            append(report)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = {
+            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                .setPrimaryClip(ClipData.newPlainText("oxigraph-check", copyText))
+            Log.i(OxigraphNative.TAG, copyText)
+        }) { Text(if (state.failed) "Copy error" else "Copy log") }
+        if (report.isNotEmpty()) {
+            OutlinedButton(onClick = {
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("oxigraph-report", report))
+            }) { Text("Copy report") }
+        }
+    }
+    Text("Load log / diagnostics (selectable)", color = Muted, style = MaterialTheme.typography.bodySmall)
+    SelectionContainer {
+        Text(state.log, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+    }
+    if (report.isNotEmpty()) {
+        Text("Check report (selectable)", color = Muted, style = MaterialTheme.typography.bodySmall)
+        SelectionContainer {
+            Text(report, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+        }
+    }
 }
 
 @Composable
