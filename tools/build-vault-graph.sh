@@ -9,7 +9,7 @@ variant="${1:-mem}"
 vs="${2:-$(cd "$(dirname "$0")/../.." && pwd)/VaultSearch-oxigraph}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 feat=()
-[ "$variant" = rocksdb ] && feat=(--features rocksdb)
+[ "$variant" = rocksdb ] && { feat=(--features rocksdb); export CXXSTDLIB=c++_static; }  # static libc++: no libc++_shared.so to ship
 cd "$vs"
 cargo ndk -t arm64-v8a -P 30 -o "$here/app/src/debug/jniLibs" build --release -p vault-graph "${feat[@]}"
 "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded \
