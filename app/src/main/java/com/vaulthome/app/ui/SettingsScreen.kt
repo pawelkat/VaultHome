@@ -100,6 +100,7 @@ fun SettingsScreen(
         AskSettingsSection()
         X4SettingsSection()
         EventSyncSection(onGrantVaultWrite, onRequestNotifications)
+        com.vaulthome.app.debug.OxigraphCheckSection()
     }
 }
 

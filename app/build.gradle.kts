@@ -95,6 +95,9 @@ dependencies {
     implementation(project(":vault-events"))
     implementation(libs.zenoh.kotlin.android)
 
+    // Debug-only Oxigraph spike: UniFFI Kotlin bindings load libvault_graph.so through JNA.
+    debugImplementation("net.java.dev.jna:jna:5.17.0@aar")
+
     testImplementation(libs.junit)
     // Real org.json on the JVM (android.jar stubs throw) + MockWebServer standing in for Nitro llama-server.
     testImplementation("org.json:json:20240303")
@@ -104,4 +107,57 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+
+// Spike: the UniFFI native lib is built by tools/build-vault-graph.sh and is gitignored
+// (same idea as VaultSearch's cargo-ndk output — not committed). Fail debug packaging if
+// it is missing, and again after the APK is built so a stale intermediates tree cannot
+// ship an APK without it.
+val vaultGraphMemOnly = providers.gradleProperty("vaultGraphMemOnly").orNull == "true"
+
+afterEvaluate {
+tasks.named("packageDebug").configure {
+    val jniDir = file("src/debug/jniLibs/arm64-v8a")
+    val requiredJni = buildList {
+        add(file("$jniDir/libvault_graph.so"))
+        if (!vaultGraphMemOnly) {
+            add(file("$jniDir/libvault_graph_mem.so"))
+            add(file("$jniDir/libc++_shared.so"))
+        }
+    }
+    doFirst {
+        val missingJni = requiredJni.filter { !it.isFile }
+        if (missingJni.isNotEmpty()) {
+            throw GradleException(
+                "Missing ${missingJni.joinToString { it.path }} — a debug APK would ship without Oxigraph. " +
+                    "From the VaultHome repo run: tools/build-vault-graph.sh both"
+            )
+        }
+    }
+    doLast {
+        val apk = layout.buildDirectory.get().asFile.resolve("outputs/apk/debug/app-debug.apk")
+        check(apk.isFile) { "packageDebug did not produce $apk" }
+        // Avoid java.util in this .kts — the `java` extension shadows java.util.
+        val listing = providers.exec {
+            commandLine("unzip", "-Z1", apk.absolutePath)
+        }.standardOutput.asText.get()
+        val names = listing.lines().toSet()
+        val required = buildList {
+            add("lib/arm64-v8a/libvault_graph.so")
+            add("lib/arm64-v8a/libjnidispatch.so")
+            if (!vaultGraphMemOnly) {
+                add("lib/arm64-v8a/libvault_graph_mem.so")
+                add("lib/arm64-v8a/libc++_shared.so")
+            }
+        }
+        val missing = required.filter { it !in names }
+        if (missing.isNotEmpty()) {
+            val present = names.filter { it.endsWith(".so") }.sorted()
+            throw GradleException(
+                "Debug APK is missing ${missing.joinToString()}. Native libs present: $present"
+            )
+        }
+    }
+}
 }
