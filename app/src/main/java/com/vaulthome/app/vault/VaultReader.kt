@@ -22,9 +22,12 @@ class VaultReader(
 
     private var imageCache: List<VaultFile>? = null
 
+    private var turtleCache: List<VaultFile>? = null
+
     fun invalidate() {
         cache = null
         imageCache = null
+        turtleCache = null
     }
 
     /** All image files in the vault tree (for Obsidian attachment embeds). Cached like [scan]. */
@@ -37,12 +40,22 @@ class VaultReader(
         return found.also { imageCache = it }
     }
 
+    /** All .ttl files in the vault tree (ontology and shapes). Cached like [scan]. Not embedded. */
+    fun scanTurtle(): List<VaultFile> {
+        turtleCache?.let { return it }
+        val rootUri = store.treeUri() ?: return emptyList()
+        val root = DocumentFile.fromTreeUri(context, rootUri) ?: return emptyList()
+        val found = mutableListOf<VaultFile>()
+        walk(root, "", found, VaultFiles::isTurtle)
+        return found.also { turtleCache = it }
+    }
+
     fun scan(): List<VaultFile> {
         cache?.let { return it }
         val rootUri = store.treeUri() ?: return emptyList()
         val root = DocumentFile.fromTreeUri(context, rootUri) ?: return emptyList()
         val found = mutableListOf<VaultFile>()
-        walk(root, "", found, ::isMarkdown)
+        walk(root, "", found, VaultFiles::isMarkdown)
         return found.also { cache = it }
     }
 
@@ -54,7 +67,7 @@ class VaultReader(
     }
 
     fun readNote(relativePath: String): String? {
-        val file = scan().firstOrNull { it.relativePath == relativePath } ?: return null
+        val file = findByPath(relativePath) ?: scan().firstOrNull { it.relativePath == relativePath } ?: return null
         return readText(file.uri)
     }
 
@@ -91,7 +104,7 @@ class VaultReader(
         }
         return dir.listFiles().mapNotNull { child ->
             val name = child.name ?: return@mapNotNull null
-            if (child.isFile && isMarkdown(name)) {
+            if (child.isFile && VaultFiles.isMarkdown(name)) {
                 val path = if (folder.isEmpty()) name else "$folder/$name"
                 VaultFile(path, child.lastModified(), child.uri)
             } else null
@@ -108,11 +121,6 @@ class VaultReader(
                 child.isFile && accept(name) -> out += VaultFile(path, child.lastModified(), child.uri)
             }
         }
-    }
-
-    private fun isMarkdown(name: String): Boolean {
-        val lower = name.lowercase()
-        return lower.endsWith(".md") || lower.endsWith(".markdown")
     }
 
     private companion object {

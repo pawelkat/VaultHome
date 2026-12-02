@@ -99,4 +99,14 @@ class VaultLinksTest {
             bases,
         )
     }
+
+    @Test fun ttlFilesOpenInApp() {
+        val withTtl = paths + "Ontology/core.ttl"
+        assertEquals("Ontology/core.ttl", VaultLinks.resolve("Ontology/core.ttl", withTtl))
+        assertEquals("Ontology/core.ttl", VaultLinks.resolve("https://nitro5.tailf52603.ts.net/vault/Ontology/core.ttl", withTtl))
+        assertEquals("Ontology/core.ttl", VaultLinks.resolve("vault://Ontology/core.ttl", withTtl))
+        assertEquals("Ontology/core.ttl", VaultLinks.candidate("Ontology/core.ttl"))
+        assertNull(VaultLinks.resolve("Ontology/core.ttl", paths)) // not in this index
+    }
+
 }

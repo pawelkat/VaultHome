@@ -54,4 +54,12 @@ class TableAndWikiTest {
         assertNull(WikiLinks.resolve("Missing", paths))
         assertNull(WikiLinks.resolve("#only-heading", paths))
     }
+
+    @Test fun resolvesTtlPaths() {
+        val withTtl = paths + "Ontology/core.ttl"
+        assertEquals("Ontology/core.ttl", WikiLinks.resolve("Ontology/core.ttl", withTtl))
+        assertEquals("Ontology/core.ttl", WikiLinks.resolve("core.ttl", withTtl))
+        assertNull(WikiLinks.resolve("core", withTtl)) // .ttl is part of the name, not stripped
+    }
+
 }

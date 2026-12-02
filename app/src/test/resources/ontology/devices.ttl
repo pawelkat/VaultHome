@@ -1,0 +1,28 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Devices that appear in the vault-events topology or advertise providers.
+# Sources: app_settings/VaultEvents/endpoints.json (tailnetName), the Inventory / host notes (vaultNote),
+# AGENTS.md (device names). Vault notes have no IRIs yet, so they are linked by path.
+
+vid:note4c a vault:Device ; vault:deviceId "note4c" ; rdfs:label "note4c (SM-N910C)" ;
+    vault:tailnetName "n910c.tailf52603.ts.net" ;
+    vault:vaultNote "Inventory/Phones/note4c.md" .
+
+vid:nitro5 a vault:Device ; vault:deviceId "nitro5" ; rdfs:label "Nitro 5" ;
+    vault:tailnetName "nitro5.tailf52603.ts.net" ;
+    vault:vaultNote "Notes/nitro5.md", "Inventory/Computer/Acer Nitro 5 AN517-52.md" .
+
+vid:towerx a vault:Device ; vault:deviceId "towerx" ; rdfs:label "TowerX" ;
+    vault:tailnetName "towerx.tailf52603.ts.net" ;
+    vault:vaultNote "Inventory/Computer/TowerX.md" .
+
+vid:s24 a vault:Device ; vault:deviceId "s24" ; rdfs:label "S24 Ultra" ;
+    vault:tailnetName "pawels-s24-ultra.tailf52603.ts.net" ;
+    vault:canHostRouter true ;
+    vault:vaultNote "Inventory/Phones/S24 Ultra.md" .
+
+vid:box a vault:Device ; vault:deviceId "box" ; rdfs:label "Grok Bot box" ;
+    vault:tailnetName "grokbot-user-155710816.tailf52603.ts.net" ;
+    vault:vaultNote "Notes/Grok Bot box.md" .

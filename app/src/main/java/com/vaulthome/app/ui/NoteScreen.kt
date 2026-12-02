@@ -42,11 +42,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.vaulthome.app.VaultHomeApp
+import com.vaulthome.app.vault.VaultFiles
 import com.vaulthome.app.index.ObsidianLinks
 import com.vaulthome.app.markdown.MarkdownBlocks
 import com.vaulthome.app.markdown.MarkdownText
@@ -118,8 +121,10 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
     topBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)?) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val isTtl = VaultFiles.isTurtle(path)
     var body by remember(path) { mutableStateOf("Loading the note…") }
     var error by remember(path) { mutableStateOf<String?>(null) }
     // True only when [body] is the vault file itself (what the Raw tab shows), not the indexed-chunk fallback.
@@ -177,7 +182,7 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
             if (canGoBack) BackArrow(onBack)
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { raw = false }) {
-                Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Show rendered",
+                Icon(Icons.AutoMirrored.Filled.List, contentDescription = if (isTtl) "Show grouped" else "Show rendered",
                     tint = if (!raw) IconOn else IconOff, modifier = Modifier.size(20.dp))
             }
             IconButton(onClick = { raw = true }, modifier = Modifier.semantics { contentDescription = "Show raw" }) {
@@ -206,7 +211,16 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
                 .verticalScroll(scroll)
                 .padding(12.dp),
         ) {
-            if (raw) {
+            if (isTtl) {
+                TtlNote(
+                    source = body,
+                    raw = raw,
+                    onIri = { iri ->
+                        clipboard.setText(AnnotatedString(iri))
+                        Toast.makeText(context, "Copied IRI", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            } else if (raw) {
                 SelectionContainer {
                     Text(
                         text = body,
@@ -223,7 +237,16 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
                 )
             }
         }
-        Text(if (raw) "Raw note" else "Rendered note (read-only)", color = PageMuted, style = MaterialTheme.typography.labelSmall)
+        Text(
+            when {
+                isTtl && raw -> "Raw Turtle"
+                isTtl -> "Grouped triples (read-only)"
+                raw -> "Raw note"
+                else -> "Rendered note (read-only)"
+            },
+            color = PageMuted,
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 
