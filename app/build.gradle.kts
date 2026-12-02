@@ -95,6 +95,9 @@ dependencies {
     implementation(project(":vault-events"))
     implementation(libs.zenoh.kotlin.android)
 
+    // Debug-only Oxigraph spike: UniFFI Kotlin bindings load libvault_graph.so through JNA.
+    debugImplementation("net.java.dev.jna:jna:5.17.0@aar")
+
     testImplementation(libs.junit)
     // Real org.json on the JVM (android.jar stubs throw) + MockWebServer standing in for Nitro llama-server.
     testImplementation("org.json:json:20240303")

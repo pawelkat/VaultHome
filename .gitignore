@@ -23,3 +23,6 @@ out/
 tools/vault-events-golden/target/
 tools/vault-events-golden/Cargo.lock
 /vault-events/build/
+
+# Oxigraph spike: native lib is built by tools/build-vault-graph.sh, not committed.
+/app/src/debug/jniLibs/
