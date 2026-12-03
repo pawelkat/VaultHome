@@ -71,7 +71,7 @@ fun OxigraphCheckSection() {
         )
         if (!state.hasRocksdb) {
             Text(
-                "The RocksDB-capable library did not load; running the in-memory store only. See the log below.",
+                "This build ships the in-memory store only (no RocksDB library).",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             )
         }
