@@ -75,7 +75,7 @@ fun HomeScreen(
         loading = false
     }
     val actions: @Composable RowScope.() -> Unit = { ReindexAction(viewModel, onIndex) }
-    val topBar: @Composable RowScope.() -> Unit = { ChatAction(); DevicesAction(); SettingsAction(onSettings) }
+    val topBar: @Composable RowScope.() -> Unit = { ChatAction(); GraphAction(); DevicesAction(); SettingsAction(onSettings) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val path = daily ?: opened
     if (requestedNote != null) {

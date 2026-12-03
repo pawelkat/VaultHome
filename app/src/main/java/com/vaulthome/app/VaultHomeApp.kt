@@ -36,6 +36,8 @@ class AppGraph(app: Application) {
     val store = VaultStore(app)
     val reader = VaultReader(app, store)
     val models = ModelStore(app)
+    /** TTL files parsed into the in-memory Oxigraph store (debug builds); see the TTL graph page. */
+    val ttlGraph = com.vaulthome.app.graph.TtlGraphModel(reader, com.vaulthome.app.graph.GraphBackendFactory.provider(app))
     val embedder = Embedder(models)
     val database = VaultIndexDatabase.create(app)
     val tags = com.vaulthome.app.index.TagIndex(java.io.File(app.filesDir, "tags.tsv"))

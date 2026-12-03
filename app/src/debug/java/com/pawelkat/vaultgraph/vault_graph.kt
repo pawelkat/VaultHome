@@ -744,6 +744,14 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -769,13 +777,21 @@ fun uniffi_vault_graph_checksum_func_graph_oxigraph_version(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_definition_of(
 ): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_file_triple_count(
+): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_load_dir(
 ): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_load_file(
+): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_load_turtle(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_loaded_files(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_process_rss_kb(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_query(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_remove_file(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_synthesize_events(
 ): Short
@@ -848,14 +864,22 @@ fun uniffi_vault_graph_fn_constructor_vaultgraph_open_on_disk(`path`: RustBuffer
 ): Pointer
 fun uniffi_vault_graph_fn_method_vaultgraph_definition_of(`ptr`: Pointer,`iri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_file_triple_count(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
 fun uniffi_vault_graph_fn_method_vaultgraph_load_dir(`ptr`: Pointer,`dir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_load_file(`ptr`: Pointer,`path`: RustBuffer.ByValue,`ttl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_load_turtle(`ptr`: Pointer,`name`: RustBuffer.ByValue,`ttl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_loaded_files(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_process_rss_kb(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 fun uniffi_vault_graph_fn_method_vaultgraph_query(`ptr`: Pointer,`sparql`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_remove_file(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
 fun uniffi_vault_graph_fn_method_vaultgraph_synthesize_events(`ptr`: Pointer,`n`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_triple_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -1013,16 +1037,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_definition_of() != 9276.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_file_triple_count() != 12054.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_dir() != 48339.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_file() != 44331.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_turtle() != 35600.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_loaded_files() != 23570.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_process_rss_kb() != 14656.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_query() != 21751.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_remove_file() != 56521.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_synthesize_events() != 50070.toShort()) {
@@ -1442,14 +1478,35 @@ public interface VaultGraphInterface {
     fun `definitionOf`(`iri`: kotlin.String): QueryRows
     
     /**
+     * Triples in one file's graph (0 when not loaded).
+     */
+    fun `fileTripleCount`(`path`: kotlin.String): kotlin.ULong
+    
+    /**
      * Load every `*.ttl` directly inside `dir` (host path); parse errors are collected per file.
      */
     fun `loadDir`(`dir`: kotlin.String): LoadReport
     
     /**
+     * Load (or replace) one Turtle file as the named graph `urn:vault:file:<path>`.
+     *
+     * The whole document is parsed first; on a parse error the store is left unchanged (a previously
+     * loaded version of the same path stays) and the error carries the parser's line/column message.
+     * On success the file's old graph is dropped and the new triples inserted, so re-loading a changed
+     * file never leaves stale triples. An empty document still registers the (empty) graph.
+     */
+    fun `loadFile`(`path`: kotlin.String, `ttl`: kotlin.String): FileLoadReport
+    
+    /**
      * Load one Turtle document (Android path: Kotlin reads the SAF file, passes the text).
      */
     fun `loadTurtle`(`name`: kotlin.String, `ttl`: kotlin.String): LoadReport
+    
+    /**
+     * Every loaded file graph (from `load_file` or `load_turtle`/`load_dir`) with its triple count,
+     * sorted by path. Graphs that are not `urn:vault:file:` ones (none today) are skipped.
+     */
+    fun `loadedFiles`(): List<FileInfo>
     
     /**
      * Resident set size of this process in kB (Linux/Android; 0 elsewhere).
@@ -1460,6 +1517,11 @@ public interface VaultGraphInterface {
      * Run any SPARQL 1.1 query (SELECT / ASK / CONSTRUCT / DESCRIBE-less).
      */
     fun `query`(`sparql`: kotlin.String): QueryRows
+    
+    /**
+     * Drop a file's graph. Returns how many triples it held (0 if it was not loaded).
+     */
+    fun `removeFile`(`path`: kotlin.String): kotlin.ULong
     
     /**
      * Insert `n` synthetic dated events (`vault:at` as xsd:dateTime, one every 15 minutes from
@@ -1579,6 +1641,22 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
 
     
     /**
+     * Triples in one file's graph (0 when not loaded).
+     */
+    @Throws(GraphException::class)override fun `fileTripleCount`(`path`: kotlin.String): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_file_triple_count(
+        it, FfiConverterString.lower(`path`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Load every `*.ttl` directly inside `dir` (host path); parse errors are collected per file.
      */
     @Throws(GraphException::class)override fun `loadDir`(`dir`: kotlin.String): LoadReport {
@@ -1595,6 +1673,27 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
 
     
     /**
+     * Load (or replace) one Turtle file as the named graph `urn:vault:file:<path>`.
+     *
+     * The whole document is parsed first; on a parse error the store is left unchanged (a previously
+     * loaded version of the same path stays) and the error carries the parser's line/column message.
+     * On success the file's old graph is dropped and the new triples inserted, so re-loading a changed
+     * file never leaves stale triples. An empty document still registers the (empty) graph.
+     */
+    @Throws(GraphException::class)override fun `loadFile`(`path`: kotlin.String, `ttl`: kotlin.String): FileLoadReport {
+            return FfiConverterTypeFileLoadReport.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_load_file(
+        it, FfiConverterString.lower(`path`),FfiConverterString.lower(`ttl`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Load one Turtle document (Android path: Kotlin reads the SAF file, passes the text).
      */
     @Throws(GraphException::class)override fun `loadTurtle`(`name`: kotlin.String, `ttl`: kotlin.String): LoadReport {
@@ -1603,6 +1702,23 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
     uniffiRustCallWithError(GraphException) { _status ->
     UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_load_turtle(
         it, FfiConverterString.lower(`name`),FfiConverterString.lower(`ttl`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Every loaded file graph (from `load_file` or `load_turtle`/`load_dir`) with its triple count,
+     * sorted by path. Graphs that are not `urn:vault:file:` ones (none today) are skipped.
+     */
+    @Throws(GraphException::class)override fun `loadedFiles`(): List<FileInfo> {
+            return FfiConverterSequenceTypeFileInfo.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_loaded_files(
+        it, _status)
 }
     }
     )
@@ -1634,6 +1750,22 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
     uniffiRustCallWithError(GraphException) { _status ->
     UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_query(
         it, FfiConverterString.lower(`sparql`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Drop a file's graph. Returns how many triples it held (0 if it was not loaded).
+     */
+    @Throws(GraphException::class)override fun `removeFile`(`path`: kotlin.String): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_remove_file(
+        it, FfiConverterString.lower(`path`),_status)
 }
     }
     )
@@ -1792,6 +1924,86 @@ public object FfiConverterTypeBenchQuery: FfiConverterRustBuffer<BenchQuery> {
     override fun write(value: BenchQuery, buf: ByteBuffer) {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`sparql`, buf)
+    }
+}
+
+
+
+/**
+ * One loaded source file (its named graph) and how many triples it holds.
+ */
+data class FileInfo (
+    /**
+     * Vault-relative path as passed to `load_file`.
+     */
+    var `path`: kotlin.String, 
+    var `triples`: kotlin.ULong
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFileInfo: FfiConverterRustBuffer<FileInfo> {
+    override fun read(buf: ByteBuffer): FileInfo {
+        return FileInfo(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FileInfo) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterULong.allocationSize(value.`triples`)
+    )
+
+    override fun write(value: FileInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterULong.write(value.`triples`, buf)
+    }
+}
+
+
+
+/**
+ * Outcome of `load_file`.
+ */
+data class FileLoadReport (
+    var `path`: kotlin.String, 
+    /**
+     * Triples now in this file's graph.
+     */
+    var `triples`: kotlin.ULong, 
+    var `elapsedMs`: kotlin.Double
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFileLoadReport: FfiConverterRustBuffer<FileLoadReport> {
+    override fun read(buf: ByteBuffer): FileLoadReport {
+        return FileLoadReport(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FileLoadReport) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterULong.allocationSize(value.`triples`) +
+            FfiConverterDouble.allocationSize(value.`elapsedMs`)
+    )
+
+    override fun write(value: FileLoadReport, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterULong.write(value.`triples`, buf)
+            FfiConverterDouble.write(value.`elapsedMs`, buf)
     }
 }
 
@@ -1997,6 +2209,34 @@ public object FfiConverterSequenceTypeBenchQuery: FfiConverterRustBuffer<List<Be
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeBenchQuery.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFileInfo: FfiConverterRustBuffer<List<FileInfo>> {
+    override fun read(buf: ByteBuffer): List<FileInfo> {
+        val len = buf.getInt()
+        return List<FileInfo>(len) {
+            FfiConverterTypeFileInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FileInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFileInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FileInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFileInfo.write(it, buf)
         }
     }
 }

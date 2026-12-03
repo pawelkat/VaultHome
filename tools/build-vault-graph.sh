@@ -13,6 +13,7 @@ variant="${1:-both}"
 vs="${2:-$(cd "$(dirname "$0")/../.." && pwd)/VaultSearch-oxigraph}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 jni="$here/app/src/debug/jniLibs/arm64-v8a"
+unstripped="$(mktemp -d)/libvault_graph.so"
 mkdir -p "$jni"
 ndk_strip="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 ndk_nm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
@@ -23,6 +24,9 @@ build_one() {
   local out
   out="$(mktemp -d)"
   (cd "$vs" && cargo ndk -t arm64-v8a -P 30 -o "$out" build --release -p vault-graph "$@")
+  # uniffi-bindgen library mode reads the UNIFFI_META symbols; on the stripped copy it finds no crate
+  # and writes nothing, so keep the unstripped build for binding generation.
+  cp "$out/arm64-v8a/libvault_graph.so" "$unstripped"
   "$ndk_strip" --strip-unneeded "$out/arm64-v8a/libvault_graph.so"
   cp "$out/arm64-v8a/libvault_graph.so" "$jni/lib${name}.so"
   ls -l "$jni/lib${name}.so"
@@ -69,7 +73,7 @@ fi
 
 tmp="$(mktemp -d)"
 (cd "$vs" && cargo run -q -p vault-graph --bin uniffi-bindgen -- generate \
-  --library "$jni/libvault_graph.so" --language kotlin \
+  --library "$unstripped" --language kotlin \
   --out-dir "$tmp" --config crates/vault-graph/uniffi.toml --no-format)
 cp "$tmp/com/pawelkat/vaultgraph/vault_graph.kt" "$here/app/src/debug/java/com/pawelkat/vaultgraph/vault_graph.kt"
 echo "jniLibs:"

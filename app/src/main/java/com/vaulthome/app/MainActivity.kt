@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
             val showDevices by com.vaulthome.app.devices.DevicesNav.open.collectAsStateWithLifecycle()
             val showProviders by com.vaulthome.app.ask.ProvidersNav.open.collectAsStateWithLifecycle()
             val showChat by com.vaulthome.app.ui.ChatNav.open.collectAsStateWithLifecycle()
+            val showGraph by com.vaulthome.app.ui.GraphNav.open.collectAsStateWithLifecycle()
             val pickVaultTree = {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                     addFlags(
@@ -124,6 +125,13 @@ class MainActivity : ComponentActivity() {
                             openNote.value = path
                         },
                     )
+                    showGraph -> com.vaulthome.app.ui.GraphScreen(
+                        onBack = { com.vaulthome.app.ui.GraphNav.hide() },
+                        onOpenFile = { path ->
+                            com.vaulthome.app.ui.GraphNav.leaveForFile()
+                            openNote.value = path
+                        },
+                    )
                     showDevices -> com.vaulthome.app.ui.DevicesScreen(onBack = { com.vaulthome.app.devices.DevicesNav.hide() })
                     showProviders -> com.vaulthome.app.ui.ProvidersScreen(onBack = { com.vaulthome.app.ask.ProvidersNav.hide() })
                     showSettings -> SettingsScreen(
@@ -140,7 +148,11 @@ class MainActivity : ComponentActivity() {
                             onSettings = { showSettings = true },
                             onExit = { finish() },
                             requestedNote = requested,
-                            onRequestedNoteClosed = { openNote.value = null },
+                            onRequestedNoteClosed = {
+                                openNote.value = null
+                                // Opened from the TTL graph page: go back to it.
+                                if (com.vaulthome.app.ui.GraphNav.consumeReturn()) com.vaulthome.app.ui.GraphNav.show()
+                            },
                         )
                     }
                 }
