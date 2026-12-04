@@ -67,8 +67,26 @@ class VaultReader(
     }
 
     fun readNote(relativePath: String): String? {
-        val file = findByPath(relativePath) ?: scan().firstOrNull { it.relativePath == relativePath } ?: return null
+        val file = locate(relativePath) ?: return null
         return readText(file.uri)
+    }
+
+    /**
+     * Resolve [relativePath] to a vault file. Exact DocumentFile walk first, then the markdown and
+     * Turtle listings (case-insensitive), then a case-insensitive tree walk. Never throws.
+     */
+    fun locate(relativePath: String): VaultFile? {
+        findByPath(relativePath, ignoreCase = false)?.let { return it }
+        val listed = buildList {
+            addAll(runCatching { scan() }.getOrDefault(emptyList()))
+            addAll(runCatching { scanTurtle() }.getOrDefault(emptyList()))
+        }
+        val resolved = VaultPaths.resolve(relativePath, listed.map { it.relativePath })
+        if (resolved != null) {
+            listed.firstOrNull { it.relativePath == resolved }?.let { return it }
+            findByPath(resolved, ignoreCase = false)?.let { return it }
+        }
+        return findByPath(relativePath, ignoreCase = true)
     }
 
 
@@ -76,19 +94,31 @@ class VaultReader(
      * One file by relative vault path, looked up on the tree (not the [scan] cache). Used so today's
      * `Daily/yyyy-MM-dd.md` is found even when the last index run is a few days old.
      */
-    fun findByPath(relativePath: String): VaultFile? {
+    fun findByPath(relativePath: String, ignoreCase: Boolean = false): VaultFile? {
         val parts = relativePath.split('/').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
         val rootUri = store.treeUri() ?: return null
         val root = DocumentFile.fromTreeUri(context, rootUri) ?: return null
         var dir = root
+        val built = mutableListOf<String>()
         for ((i, part) in parts.withIndex()) {
-            val child = dir.findFile(part) ?: return null
-            if (i == parts.lastIndex) return if (child.isFile) VaultFile(relativePath, child.lastModified(), child.uri) else null
+            val child = findChild(dir, part, ignoreCase) ?: return null
+            val name = child.name ?: return null
+            built += name
+            if (i == parts.lastIndex) {
+                val path = built.joinToString("/")
+                return if (child.isFile) VaultFile(path, child.lastModified(), child.uri) else null
+            }
             if (!child.isDirectory) return null
             dir = child
         }
         return null
+    }
+
+    private fun findChild(dir: DocumentFile, name: String, ignoreCase: Boolean): DocumentFile? {
+        dir.findFile(name)?.let { return it }
+        if (!ignoreCase) return null
+        return dir.listFiles().firstOrNull { it.name?.equals(name, ignoreCase = true) == true }
     }
 
     /** Markdown files directly in [folder] (e.g. `Daily`), without walking the rest of the vault. */
