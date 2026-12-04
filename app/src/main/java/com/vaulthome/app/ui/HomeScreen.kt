@@ -79,7 +79,7 @@ fun HomeScreen(
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val path = daily ?: opened
     if (requestedNote != null) {
-        NoteScreen(path = requestedNote, viewModel = viewModel, onBack = onRequestedNoteClosed, canLeave = true, actions = actions, topBar = topBar)
+        NoteScreen(path = requestedNote, viewModel = viewModel, onBack = onRequestedNoteClosed, canLeave = true, actions = actions, topBar = topBar, viewingOpenedFile = true)
     } else if (path != null) {
         NoteScreen(path = path, viewModel = viewModel, onBack = { if (daily == null) opened = null else onExit() }, canLeave = daily == null, notice = if (daily != null) dailyNotice else null, actions = actions, topBar = topBar)
     } else {

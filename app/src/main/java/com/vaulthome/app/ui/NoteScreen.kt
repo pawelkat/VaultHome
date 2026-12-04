@@ -77,6 +77,8 @@ fun NoteScreen(
     notice: String? = null,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     topBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    /** True when this screen is a file opened from the graph page or a notification (do not cover it with Ask). */
+    viewingOpenedFile: Boolean = false,
 ) {
     // In-app back stack for wikilink navigation; system back pops it before leaving the screen.
     // Keyed by [path] so a later open (the graph page, a notification, a search hit) does not restore
@@ -104,6 +106,7 @@ fun NoteScreen(
         notice = if (stack.size == 1) notice else null,
         actions = actions,
         topBar = topBar,
+        viewingOpenedFile = viewingOpenedFile,
     ) }
 }
 
@@ -134,7 +137,8 @@ internal fun rememberNoteStack(path: String): androidx.compose.runtime.MutableSt
 @Composable
 private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -> Unit, viewModel: VaultHomeViewModel,
     canGoBack: Boolean, notice: String?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-    topBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)?) {
+    topBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)?,
+    viewingOpenedFile: Boolean = false) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -185,9 +189,9 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
         }
         loaded = true
     }
-    SearchScaffold(viewModel = viewModel, onOpen = { if (it != path) onOpenNote(it) }, actions = actions, topBar = topBar) {
+    SearchScaffold(viewModel = viewModel, onOpen = { if (it != path) onOpenNote(it) }, actions = actions, topBar = topBar, viewingOpenedFile = viewingOpenedFile) {
         IndexStatusLine(viewModel)
-        Text(path, color = PageInk, style = MaterialTheme.typography.titleMedium)
+        Text(path, color = PageInk, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { contentDescription = "Note path" })
         if (notice != null) {
             Text(notice, color = PageMuted, style = MaterialTheme.typography.bodySmall)
         }

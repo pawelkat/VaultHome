@@ -109,6 +109,8 @@ fun SearchScaffold(
     onOpen: (String) -> Unit,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     topBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    /** True when this frame is showing a file the user just opened (graph page, notification). */
+    viewingOpenedFile: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val home by viewModel.home.collectAsStateWithLifecycle()
@@ -149,7 +151,7 @@ fun SearchScaffold(
     BackHandler(enabled = open) { if (picker) picker = false else close() }
     BackHandler(enabled = showHistory && !open) { showHistory = false }
     // Back over an Ask answer (or a running ask) returns to the note underneath.
-    BackHandler(enabled = !open && !showHistory && askMode && (showAnswer || askBusy)) { askVm.dismissAnswer() }
+    BackHandler(enabled = !open && !showHistory && SearchAskLayout.showsAskThread(askMode, showAnswer || askBusy, viewingOpenedFile)) { askVm.dismissAnswer() }
     val ime = WindowInsets.isImeVisible
     var imeSeen by remember { mutableStateOf(false) }
     LaunchedEffect(ime, open) {
@@ -237,7 +239,7 @@ fun SearchScaffold(
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 ask.phase?.let { Text(AskMarkdown.phaseText(it), color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall) }
             }
-            val showThread = askMode && (showAnswer || askBusy)
+            val showThread = SearchAskLayout.showsAskThread(askMode, showAnswer || askBusy, viewingOpenedFile)
             if (showThread) {
                 AskConversation(
                     turns = ask.turns,
@@ -246,7 +248,7 @@ fun SearchScaffold(
                 )
             } else if (fieldAtBottom) {
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (ask.turns.any { it.outcome != null }) {
+                    if (!viewingOpenedFile && ask.turns.any { it.outcome != null }) {
                         androidx.compose.material3.TextButton(onClick = askVm::modeChanged) {
                             Text("Show conversation", color = Color(0xFF9BC4F0))
                         }
