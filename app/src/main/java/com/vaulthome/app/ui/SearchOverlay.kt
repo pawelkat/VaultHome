@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
@@ -129,23 +131,31 @@ fun SearchScaffold(
     var barBottom by remember { mutableIntStateOf(0) }
     val historyStore = remember { (ctx.applicationContext as VaultHomeApp).graph.queryHistory }
     val history by historyStore.state.collectAsStateWithLifecycle()
+    val sessionStore = remember { (ctx.applicationContext as VaultHomeApp).graph.askSessions }
+    val sessionDoc by sessionStore.state.collectAsStateWithLifecycle()
+    val historyItems = remember(history, sessionDoc) {
+        com.vaulthome.app.search.HistoryItems.merge(history, sessionDoc.sessions, sessionDoc.activeId)
+    }
     val close = { open = false; picker = false; showHistory = false; focusManager.clearFocus(force = true) }
     val recordSearch = { q: String ->
         if (SearchFilter.shouldSearch(q)) historyStore.record(q, QueryMode.Search)
     }
-    val replay = { entry: HistoryEntry ->
+    val replay = { item: com.vaulthome.app.search.HistoryItem ->
         showHistory = false
-        if (entry.mode == QueryMode.Ask) {
-            if (!askMode) askVm.modeChanged()
-            askStore.update { it.copy(askMode = true) }
-            askVm.replay(entry.text)
-            focusManager.clearFocus(force = true)
-        } else {
-            if (askMode) askVm.modeChanged()
-            askStore.update { it.copy(askMode = false) }
-            viewModel.onQueryChange(entry.text)
-            recordSearch(entry.text)
-            open = true
+        when (item) {
+            is com.vaulthome.app.search.HistoryItem.Session -> {
+                if (!askMode) askVm.modeChanged()
+                askStore.update { it.copy(askMode = true) }
+                askVm.openSession(item.session.id)
+                focusManager.clearFocus(force = true)
+            }
+            is com.vaulthome.app.search.HistoryItem.Search -> {
+                if (askMode) askVm.modeChanged()
+                askStore.update { it.copy(askMode = false) }
+                viewModel.onQueryChange(item.entry.text)
+                recordSearch(item.entry.text)
+                open = true
+            }
         }
     }
     BackHandler(enabled = open) { if (picker) picker = false else close() }
@@ -227,7 +237,7 @@ fun SearchScaffold(
                     if (fieldAtBottom) {
                         val canReset = ask.turns.isNotEmpty() || ask.question.isNotEmpty() || askBusy
                         IconButton(onClick = askVm::newChat, enabled = canReset, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Filled.Add, contentDescription = "New chat", tint = Color(0xFFB0B0B0))
+                            Icon(Icons.Filled.Add, contentDescription = "New session", tint = Color(0xFFB0B0B0))
                         }
                         actions()
                     }
@@ -342,23 +352,48 @@ fun SearchScaffold(
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("History", color = Color(0xFFE6E6E6), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    if (history.isNotEmpty()) {
-                        androidx.compose.material3.TextButton(onClick = { historyStore.clear() }) {
+                    if (historyItems.isNotEmpty()) {
+                        androidx.compose.material3.TextButton(onClick = { historyStore.clear(); askVm.clearSessions() }) {
                             Text("Clear", color = Color(0xFF8A8A8A))
                         }
                     }
                 }
-                if (history.isEmpty()) {
+                if (historyItems.isEmpty()) {
                     Text("No search or Ask history yet.", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.bodySmall)
                 } else {
+                    val now = System.currentTimeMillis()
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(history, key = { "${it.mode}:${it.atMs}:${it.text}" }) { entry ->
-                            Column(
+                        items(historyItems, key = { it.key }) { item ->
+                            Row(
                                 Modifier.fillMaxWidth().background(Color(0xFF242424), RoundedCornerShape(8.dp))
-                                    .clickable { replay(entry) }.padding(10.dp),
+                                    .clickable { replay(item) }.padding(10.dp)
+                                    .testTag("history:" + item.key),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text(if (entry.mode == QueryMode.Ask) "Ask" else "Search", color = Color(0xFF9BC4F0), style = MaterialTheme.typography.labelSmall)
-                                Text(entry.text, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                when (item) {
+                                    is com.vaulthome.app.search.HistoryItem.Session -> {
+                                        Icon(ChatBubbleIcon, contentDescription = "Session", tint = Color(0xFF9BC4F0), modifier = Modifier.size(20.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                if (item.active) "Session · current" else "Session",
+                                                color = Color(0xFF9BC4F0), style = MaterialTheme.typography.labelSmall,
+                                            )
+                                            Text(item.session.title, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                com.vaulthome.app.search.HistoryItems.sessionSubtitle(item.session, now),
+                                                color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                    is com.vaulthome.app.search.HistoryItem.Search -> {
+                                        Icon(Icons.Filled.Search, contentDescription = "Search", tint = Color(0xFF8A8A8A), modifier = Modifier.size(20.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Search", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall)
+                                            Text(item.entry.text, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -367,6 +402,19 @@ fun SearchScaffold(
         }
     }
 }
+
+/** Chat-bubble icon for Ask sessions in history (inlined; no material-icons-extended). */
+private val ChatBubbleIcon: ImageVector = ImageVector.Builder(
+    name = "ChatBubble", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(20f, 2f); horizontalLineTo(4f)
+        curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+        verticalLineToRelative(18f); lineToRelative(4f, -4f); horizontalLineToRelative(14f)
+        curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f); verticalLineTo(4f)
+        curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f); close()
+    }
+}.build()
 
 /** Material History icon, inlined so we don't pull in material-icons-extended. */
 private val HistoryIcon: ImageVector = ImageVector.Builder(

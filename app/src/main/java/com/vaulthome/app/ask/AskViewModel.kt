@@ -24,6 +24,8 @@ data class AskUiState(
     val hidden: Boolean = false,
     /** Path of the source note opened from the answer; leaving it (back) restores the cached conversation. */
     val returnTo: String? = null,
+    /** Persisted [AskSession] this thread belongs to; null until the first question of a new session. */
+    val sessionId: String? = null,
 ) {
     /** Last completed answer; null while the first question is in flight or the thread is empty. */
     val outcome: AskOutcome? get() = turns.lastOrNull { it.outcome != null }?.outcome
@@ -71,11 +73,24 @@ object AskThread {
     }
 }
 
+/** Maps a stored session to the Ask UI thread (answered turns only). */
+object AskSessionView {
+    fun open(s: AskSession) = AskUiState(turns = s.turns.filter { it.outcome != null }, sessionId = s.id)
+}
+
 class AskViewModel(app: Application) : AndroidViewModel(app) {
     private val graph = (app as VaultHomeApp).graph
     private val flow = MutableStateFlow(AskUiState())
     val state: StateFlow<AskUiState> = flow
     private var job: Job? = null
+    private val sessions = graph.askSessions
+
+    init {
+        // Old history stored one entry per ask: turn each into a single-turn session (once).
+        sessions.migrate(graph.queryHistory.state.value)
+        // Continue the active session after a restart (thread hidden until Ask is used).
+        sessions.state.value.active?.let { flow.value = AskSessionView.open(it).copy(hidden = true) }
+    }
 
     fun onQuestionChange(value: String) {
         flow.value = flow.value.copy(question = value)
@@ -84,7 +99,6 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
     fun ask() {
         val q = flow.value.question.trim()
         if (q.isEmpty()) return
-        graph.queryHistory.record(q, com.vaulthome.app.search.QueryMode.Ask)
         job?.cancel()
         val prior = AskThread.priorMessages(flow.value.turns)
         flow.value = flow.value.copy(
@@ -95,7 +109,9 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
         )
         job = viewModelScope.launch {
             val outcome = graph.askOrchestrator.ask(q, prior) { phase -> flow.value = flow.value.copy(phase = phase) }
-            flow.value = flow.value.copy(phase = null, turns = flow.value.turns + AskTurn(q, outcome))
+            val turn = AskTurn(q, outcome)
+            val doc = sessions.append(turn)
+            flow.value = flow.value.copy(phase = null, turns = doc.active?.turns?.filter { it.outcome != null } ?: (flow.value.turns + turn), sessionId = doc.activeId)
         }
     }
 
@@ -109,7 +125,6 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
         val cur = flow.value
         if (cur.asked == q && cur.outcome != null) {
             flow.value = cur.copy(question = q, hidden = false, returnTo = null, phase = null)
-            graph.queryHistory.record(q, com.vaulthome.app.search.QueryMode.Ask)
             return
         }
         onQuestionChange(q)
@@ -141,11 +156,29 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
     /** Clear button in Ask mode: empties the field and starts a new conversation. */
     fun clear() {
         job?.cancel()
+        sessions.startNew()
         flow.value = AskUiState()
     }
 
+    /** "New session": the next question starts a new persisted session. */
     fun newChat() {
         job?.cancel()
+        sessions.startNew()
+        flow.value = AskUiState()
+    }
+
+    /** Reopen a session from history: show its thread and make it active so follow-ups continue it. */
+    fun openSession(id: String) {
+        job?.cancel()
+        val s = sessions.reopen(id).active?.takeIf { it.id == id } ?: return
+        flow.value = AskSessionView.open(s)
+        // A migrated session has no stored answer: ask its question again inside it.
+        if (flow.value.turns.isEmpty()) { onQuestionChange(s.turns.last().question); ask() }
+    }
+
+    fun clearSessions() {
+        job?.cancel()
+        sessions.clear()
         flow.value = AskUiState()
     }
 

@@ -1,0 +1,163 @@
+package com.vaulthome.app.ask
+
+import android.content.Context
+import com.vaulthome.app.search.HistoryCache
+import com.vaulthome.app.search.HistoryEntry
+import com.vaulthome.app.search.QueryMode
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One Ask chat thread: questions and answers in order. [title] is the first question, trimmed. */
+data class AskSession(
+    val id: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val turns: List<AskTurn>,
+) {
+    val title: String get() = AskSessions.title(turns.firstOrNull()?.question.orEmpty())
+    val turnCount: Int get() = turns.size
+}
+
+/** All sessions plus the active one (the thread new questions append to). */
+data class AskSessionsDoc(val sessions: List<AskSession> = emptyList(), val activeId: String? = null, val migrated: Boolean = false) {
+    val active: AskSession? get() = sessions.firstOrNull { it.id == activeId }
+}
+
+/** Pure session rules (unit-tested). Newest-updated first; capped at [CAP]. */
+object AskSessions {
+    const val CAP = 50
+    const val TITLE_MAX = 80
+
+    fun title(q: String): String {
+        val one = q.replace(Regex("\\s+"), " ").trim()
+        return if (one.length <= TITLE_MAX) one else one.take(TITLE_MAX - 1).trimEnd() + "…"
+    }
+
+    private fun sorted(list: List<AskSession>) = list.sortedByDescending { it.updatedAt }.take(CAP)
+
+    /** Append a turn to the active session, or start one when none is active. */
+    fun append(doc: AskSessionsDoc, turn: AskTurn, now: Long, newId: () -> String): AskSessionsDoc {
+        val cur = doc.active
+        val next = when {
+            cur == null -> AskSession(newId(), now, now, listOf(turn))
+            // A migrated single-turn session (no stored answer) re-asked: fill that turn instead of duplicating it.
+            cur.turns.last().outcome == null && cur.turns.last().question == turn.question ->
+                cur.copy(updatedAt = now, turns = cur.turns.dropLast(1) + turn)
+            else -> cur.copy(updatedAt = now, turns = cur.turns + turn)
+        }
+        return doc.copy(sessions = sorted(doc.sessions.filter { it.id != next.id } + next), activeId = next.id)
+    }
+
+    /** "New session": nothing active; the next question creates a session. */
+    fun startNew(doc: AskSessionsDoc) = doc.copy(activeId = null)
+
+    /** Reopen a session from history; later questions continue it. Unknown ids leave the doc unchanged. */
+    fun reopen(doc: AskSessionsDoc, id: String) = if (doc.sessions.any { it.id == id }) doc.copy(activeId = id) else doc
+
+    fun delete(doc: AskSessionsDoc, id: String) =
+        doc.copy(sessions = doc.sessions.filter { it.id != id }, activeId = doc.activeId.takeIf { it != id })
+
+    fun clear(doc: AskSessionsDoc) = doc.copy(sessions = emptyList(), activeId = null)
+
+    /**
+     * Old history kept one entry per ask. Each old Ask entry becomes a single-turn session whose answer is unknown
+     * (outcome null): reopening it asks that question again in that session. Runs once ([AskSessionsDoc.migrated]).
+     */
+    fun migrate(doc: AskSessionsDoc, legacy: List<HistoryEntry>): AskSessionsDoc {
+        if (doc.migrated) return doc
+        val existing = doc.sessions.map { it.title.lowercase() }.toSet()
+        val added = legacy.filter { it.mode == QueryMode.Ask && it.text.isNotBlank() }
+            .filter { title(it.text).lowercase() !in existing }
+            .map { AskSession("legacy-${it.atMs}-${it.text.hashCode()}", it.atMs, it.atMs, listOf(AskTurn(it.text.trim(), null))) }
+        return doc.copy(sessions = sorted(doc.sessions + added), migrated = true)
+    }
+}
+
+/** JSON for sessions and outcomes. Unknown or broken entries are skipped, never thrown. */
+object AskSessionCodec {
+    const val VERSION = 1
+
+    fun encode(doc: AskSessionsDoc): String = JSONObject()
+        .put("version", VERSION).put("active", doc.activeId ?: JSONObject.NULL).put("migrated", doc.migrated)
+        .put("sessions", JSONArray().apply { doc.sessions.forEach { put(session(it)) } }).toString()
+
+    fun decode(raw: String?): AskSessionsDoc {
+        if (raw.isNullOrBlank()) return AskSessionsDoc()
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return AskSessionsDoc()
+        val arr = o.optJSONArray("sessions") ?: JSONArray()
+        val sessions = (0 until arr.length()).mapNotNull { i -> runCatching { session(arr.getJSONObject(i)) }.getOrNull() }
+        val active = if (o.isNull("active")) null else o.optString("active").ifEmpty { null }
+        return AskSessionsDoc(sessions, active?.takeIf { id -> sessions.any { it.id == id } }, o.optBoolean("migrated", false))
+    }
+
+    private fun session(s: AskSession) = JSONObject().put("id", s.id).put("created", s.createdAt).put("updated", s.updatedAt)
+        .put("turns", JSONArray().apply { s.turns.forEach { t -> put(JSONObject().put("q", t.question).put("out", t.outcome?.let(::outcome) ?: JSONObject.NULL)) } })
+
+    private fun session(o: JSONObject): AskSession? {
+        val id = o.optString("id").ifEmpty { return null }
+        val arr = o.optJSONArray("turns") ?: return null
+        val turns = (0 until arr.length()).mapNotNull { i ->
+            val t = arr.optJSONObject(i) ?: return@mapNotNull null
+            val q = t.optString("q").trim().ifEmpty { return@mapNotNull null }
+            AskTurn(q, if (t.isNull("out")) null else t.optJSONObject("out")?.let { runCatching { outcome(it) }.getOrNull() })
+        }
+        if (turns.isEmpty()) return null
+        return AskSession(id, o.optLong("created"), o.optLong("updated"), turns)
+    }
+
+    private fun cites(c: List<Citation>) = JSONArray().apply { c.forEach { put(JSONObject().put("p", it.path).put("h", it.heading).put("s", it.snippet)) } }
+    private fun cites(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
+        a.optJSONObject(i)?.let { Citation(it.optString("p"), it.optString("h"), it.optString("s")) }
+    }
+    private fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k)
+
+    fun outcome(out: AskOutcome): JSONObject = when (out) {
+        is AskOutcome.Nitro -> JSONObject().put("t", "nitro").put("a", out.answer).put("m", out.model ?: JSONObject.NULL)
+            .put("host", out.host).put("size", out.sizingNote ?: JSONObject.NULL)
+        is AskOutcome.Local -> JSONObject().put("t", "local").put("a", out.answer).put("skip", out.nitro.name).put("d", out.nitroDetail)
+        is AskOutcome.SearchOnly -> JSONObject().put("t", "search").put("skip", out.nitro.name).put("d", out.nitroDetail).put("ld", out.localDetail)
+    }.put("c", cites(out.citations)).put("e", out.searchError ?: JSONObject.NULL)
+
+    fun outcome(o: JSONObject): AskOutcome {
+        val c = cites(o.optJSONArray("c"))
+        val e = o.str("e")
+        val skip = runCatching { NitroSkip.valueOf(o.optString("skip")) }.getOrDefault(NitroSkip.Disabled)
+        return when (o.optString("t")) {
+            "nitro" -> AskOutcome.Nitro(o.optString("a"), o.str("m"), c, e, host = o.optString("host", "Nitro"), sizingNote = o.str("size"))
+            "local" -> AskOutcome.Local(o.optString("a"), skip, o.optString("d"), c, e)
+            "search" -> AskOutcome.SearchOnly(skip, o.optString("d"), o.optString("ld"), c, e)
+            else -> error("unknown outcome type")
+        }
+    }
+}
+
+/** Sessions with a local cache (SharedPreferences on the phone). Every change is saved at once. */
+class AskSessionRepo(
+    private val cache: HistoryCache,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val newId: () -> String = { java.util.UUID.randomUUID().toString() },
+) {
+    private val flow = MutableStateFlow(AskSessionCodec.decode(cache.load()))
+    val state: StateFlow<AskSessionsDoc> = flow
+
+    @Synchronized private fun update(f: (AskSessionsDoc) -> AskSessionsDoc): AskSessionsDoc {
+        val next = f(flow.value)
+        if (next != flow.value) { flow.value = next; cache.save(AskSessionCodec.encode(next)) }
+        return next
+    }
+
+    fun append(turn: AskTurn) = update { AskSessions.append(it, turn, clock(), newId) }
+    fun startNew() = update(AskSessions::startNew)
+    fun reopen(id: String) = update { AskSessions.reopen(it, id) }
+    fun delete(id: String) = update { AskSessions.delete(it, id) }
+    fun clear() = update(AskSessions::clear)
+    fun migrate(legacy: List<HistoryEntry>) = update { AskSessions.migrate(it, legacy) }
+}
+
+fun askSessionStore(context: Context) = AskSessionRepo(object : HistoryCache {
+    private val prefs = context.getSharedPreferences("vaulthome_ask_sessions", Context.MODE_PRIVATE)
+    override fun load() = prefs.getString("doc", null)
+    override fun save(raw: String) { prefs.edit().putString("doc", raw).apply() }
+})
