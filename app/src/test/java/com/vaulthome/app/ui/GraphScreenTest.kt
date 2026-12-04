@@ -55,7 +55,7 @@ class GraphScreenTest {
         val opened = mutableListOf<String>()
         show(TtlGraphUiState(result = result), onOpen = { opened += it })
         compose.onNodeWithText("Ontology/core.ttl").performClick()
-        compose.onNodeWithText("Ontology/broken.ttl").performClick() // a failed file still opens (raw view helps fix it)
+        compose.onNodeWithText("Ontology/broken.ttl").performClick() // a failed file still opens (raw view helps fix it). NoteScreen stack restore is in NoteStackRestoreTest.
         assertEquals(listOf("Ontology/core.ttl", "Ontology/broken.ttl"), opened)
     }
 

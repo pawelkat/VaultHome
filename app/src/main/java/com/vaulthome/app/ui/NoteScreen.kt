@@ -79,7 +79,10 @@ fun NoteScreen(
     topBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
 ) {
     // In-app back stack for wikilink navigation; system back pops it before leaving the screen.
-    var stack by rememberSaveable(path) { mutableStateOf(listOf(path)) }
+    // Keyed by [path] so a later open (the graph page, a notification, a search hit) does not restore
+    // the previous file's stack: HomeScreen lives in one SaveableStateProvider, and NoteScreen sits
+    // in the same composition slot as the daily note (if/else).
+    var stack by rememberNoteStack(path)
     // One saveable slot per stack entry: scroll position / raw toggle survive back navigation,
     // Settings round-trips and process death; popped entries are dropped.
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -113,7 +116,20 @@ object NoteBack {
 object NoteStack {
     fun push(stack: List<String>, path: String) = if (stack.lastOrNull() == path) stack else stack + path
     fun pop(stack: List<String>) = if (stack.size > 1) stack.dropLast(1) else stack
+    /** A new root path always starts its own stack; an existing stack is kept only when it already starts at [path]. */
+    fun forRoot(path: String, current: List<String>?) =
+        if (current == null || current.firstOrNull() != path) listOf(path) else current
 }
+
+/**
+ * Back stack for [NoteScreen]. The save key includes the root path so leaving the screen (graph page,
+ * settings) and opening a different file does not restore the previous file.
+ */
+@Composable
+internal fun rememberNoteStack(path: String): androidx.compose.runtime.MutableState<List<String>> =
+    androidx.compose.runtime.saveable.rememberSaveable(path, key = "note-stack:$path") {
+        mutableStateOf(NoteStack.forRoot(path, null))
+    }
 
 @Composable
 private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -> Unit, viewModel: VaultHomeViewModel,

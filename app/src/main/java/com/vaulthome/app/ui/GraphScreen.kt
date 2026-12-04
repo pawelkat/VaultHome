@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -110,7 +111,9 @@ fun GraphScreen(onBack: () -> Unit, onOpenFile: (String) -> Unit) {
                 Icon(Icons.Filled.Refresh, contentDescription = "Reload TTL files", tint = Color(0xFFB0B0B0))
             }
         }
-        GraphBody(state, onOpenFile, onCopy = { clipboard.setText(AnnotatedString(it)) })
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxWidth()) {
+            GraphBody(state, onOpenFile, onCopy = { clipboard.setText(AnnotatedString(it)) })
+        }
     }
 }
 
