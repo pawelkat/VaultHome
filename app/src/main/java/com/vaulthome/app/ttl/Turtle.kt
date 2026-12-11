@@ -236,6 +236,8 @@ private class Parser(private val source: String) {
     private val errors = mutableListOf<String>()
     private var bnodes = 0
     private val resolved = rawTokens.toMutableList()
+    /** Token start offset -> index in [resolved] (same order as [rawTokens]); keeps [annotate] O(1) instead of a scan per call. */
+    private val indexByStart = HashMap<Int, Int>().also { m -> rawTokens.forEachIndexed { idx, t -> m.putIfAbsent(t.start, idx) } }
 
     fun parse(): TurtleDocument {
         while (!done()) {
@@ -456,7 +458,8 @@ private class Parser(private val source: String) {
 
     private fun annotate(token: TurtleToken, iri: String?) {
         if (iri == null) return
-        val idx = resolved.indexOfFirst { it.start == token.start && it.end == token.end && it.kind == token.kind }
+        val hit = indexByStart[token.start]?.takeIf { resolved[it].end == token.end && resolved[it].kind == token.kind }
+        val idx = hit ?: resolved.indexOfFirst { it.start == token.start && it.end == token.end && it.kind == token.kind }
         if (idx >= 0) resolved[idx] = resolved[idx].copy(resolvedIri = iri)
     }
 
