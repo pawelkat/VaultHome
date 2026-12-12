@@ -1,0 +1,92 @@
+package com.vaulthome.app.caps
+
+import android.content.Context
+import androidx.documentfile.provider.DocumentFile
+import com.vaulthome.app.vault.VaultStore
+
+/** A Turtle file offered by some source (the vault). [stamp] changes when the file does. */
+class OntologyFile(val path: String, val stamp: Long, val read: () -> String?)
+
+fun interface OntologyFileSource {
+    fun files(): List<OntologyFile>
+}
+
+/**
+ * Label lookup for the caps view: the bundled copy of the published ontology (always there) overridden by whatever the
+ * vault's `Ontology/` folder holds, so a term Ontek adds shows up without an app update.
+ * Only the term files are parsed (.ttl files directly in `Ontology` and in `Ontology/ontology`), never `instances` or `shapes`.
+ */
+object CapsOntologyLoader {
+    private val BUNDLED_TTL = listOf("caps/core.ttl", "caps/doorbell.ttl")
+    private const val BUNDLED_CONTEXT = "caps/caps-v2.context.jsonld"
+
+    private fun resource(name: String): String? =
+        CapsOntologyLoader::class.java.classLoader?.getResourceAsStream(name)?.use { it.readBytes().toString(Charsets.UTF_8) }
+
+    val bundledTerms: OntologyTerms by lazy {
+        val texts = BUNDLED_TTL.mapNotNull { resource(it) }
+        if (texts.isEmpty()) OntologyTerms.EMPTY else runCatching { OntologyTerms.parse(*texts.toTypedArray()) }.getOrDefault(OntologyTerms.EMPTY)
+    }
+
+    val bundledContext: JsonLdContext by lazy {
+        resource(BUNDLED_CONTEXT)?.let { runCatching { JsonLdContext.parse(it) }.getOrNull() } ?: JsonLdContext.EMPTY
+    }
+
+    private data class Cached(val key: List<Pair<String, Long>>, val terms: OntologyTerms)
+
+    @Volatile private var cached: Cached? = null
+
+    /** Result of [load]: the merged terms and how many vault files fed them (0 = bundled only). */
+    data class Loaded(val terms: OntologyTerms, val vaultFiles: Int)
+
+    /** Blocking; call off the main thread. Never throws: any vault problem falls back to the bundled terms. */
+    fun load(source: OntologyFileSource?): Loaded {
+        val files = runCatching { source?.files().orEmpty() }.getOrDefault(emptyList())
+            .filter { isTermFile(it.path) }
+            .sortedBy { it.path }
+        if (files.isEmpty()) return Loaded(bundledTerms, 0)
+        val key = files.map { it.path to it.stamp }
+        cached?.takeIf { it.key == key }?.let { return Loaded(it.terms, files.size) }
+        val docs = files.mapNotNull { f -> runCatching { f.read() }.getOrNull()?.let { runCatching { com.vaulthome.app.ttl.Turtle.parse(it) }.getOrNull() } }
+        if (docs.isEmpty()) return Loaded(bundledTerms, 0)
+        val merged = bundledTerms.overriddenBy(OntologyTerms.fromDocuments(docs))
+        cached = Cached(key, merged)
+        return Loaded(merged, docs.size)
+    }
+
+    /** `Ontology/x.ttl` or `Ontology/ontology/x.ttl`. */
+    fun isTermFile(path: String): Boolean {
+        val parts = path.split('/')
+        if (!path.endsWith(".ttl") || parts.firstOrNull() != "Ontology") return false
+        return parts.size == 2 || (parts.size == 3 && parts[1] == "ontology")
+    }
+
+    fun resetForTests() { cached = null }
+}
+
+/** Reads the vault's Ontology folder straight from the granted tree: two small directory listings, no vault walk. */
+class VaultOntologySource(private val context: Context, private val store: VaultStore) : OntologyFileSource {
+    override fun files(): List<OntologyFile> {
+        val rootUri = store.treeUri() ?: return emptyList()
+        val root = DocumentFile.fromTreeUri(context, rootUri) ?: return emptyList()
+        val ontology = root.findFile("Ontology")?.takeIf { it.isDirectory } ?: return emptyList()
+        val out = ArrayList<OntologyFile>()
+        fun add(dir: DocumentFile, prefix: String) {
+            for (child in dir.listFiles()) {
+                val name = child.name ?: continue
+                if (child.isFile && name.endsWith(".ttl")) {
+                    out += OntologyFile("$prefix/$name", child.lastModified()) { read(child) }
+                }
+            }
+        }
+        add(ontology, "Ontology")
+        ontology.findFile("ontology")?.takeIf { it.isDirectory }?.let { add(it, "Ontology/ontology") }
+        return out
+    }
+
+    private fun read(file: DocumentFile): String? {
+        val bytes = context.contentResolver.openInputStream(file.uri)?.use { it.readBytes() } ?: return null
+        if (bytes.size > 1_000_000) return null
+        return bytes.toString(Charsets.UTF_8)
+    }
+}

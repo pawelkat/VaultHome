@@ -3,7 +3,22 @@ package com.vaulthome.app.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.vaulthome.app.ask.ProviderHealth
+import com.vaulthome.app.caps.CapsContext
+import com.vaulthome.app.caps.CapsOntologyLoader
+import com.vaulthome.app.caps.VaultOntologySource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -48,7 +63,7 @@ fun CapsJsonSheet(device: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Caps · ${hostLabel(device)}") },
-        text = { if (ev == null) Text("No caps document for $device yet.", color = Muted) else CapsJsonBody(ev) },
+        text = { if (ev == null) Text("No caps document for $device yet.", color = Muted) else CapsSheetContent(device, ev) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         dismissButton = {
             TextButton(onClick = {
@@ -57,6 +72,57 @@ fun CapsJsonSheet(device: String, onDismiss: () -> Unit) {
             }) { Text("Ask providers") }
         },
     )
+}
+
+/** Ontology view by default; "Raw JSON" keeps the exact payload one tap away. */
+@Composable
+private fun CapsSheetContent(device: String, ev: CapsEvidence) {
+    val ctx = LocalContext.current
+    var raw by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !raw, onClick = { raw = false }, label = { Text("Ontology") })
+            FilterChip(selected = raw, onClick = { raw = true }, label = { Text("Raw JSON") })
+        }
+        Spacer(Modifier.height(8.dp))
+        if (raw) {
+            CapsJsonBody(ev)
+        } else {
+            val loaded by produceState<CapsOntologyLoader.Loaded?>(null) {
+                val graph = (ctx.applicationContext as? VaultHomeApp)?.graph
+                value = withContext(Dispatchers.IO) {
+                    CapsOntologyLoader.load(graph?.let { VaultOntologySource(ctx.applicationContext, it.store) })
+                }
+            }
+            val terms = loaded
+            if (terms == null) {
+                Text("Loading ontology…", color = Muted, style = MaterialTheme.typography.bodySmall)
+            } else {
+                val now = System.currentTimeMillis()
+                val health = ProviderHealth.sample(device)
+                val capsCtx = CapsContext(
+                    device = device,
+                    stale = ev.stale,
+                    atMs = ev.atMs,
+                    advertised = ev.source.isAdvertised,
+                    presenceOnline = ProviderMonitor.alive(device),
+                    healthOk = health?.ok,
+                    healthDetail = health?.detail,
+                    nowMs = now,
+                )
+                val state = remember(ev.rawJson, terms, ev.stale, health, capsCtx.presenceOnline) {
+                    buildCapsOntologyState(ev, terms.terms, CapsOntologyLoader.bundledContext, capsCtx)
+                }
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    CapsOntologyBody(ev, state, now)
+                    Text(
+                        if (terms.vaultFiles > 0) "Labels: vault Ontology (${terms.vaultFiles} files) over the bundled copy" else "Labels: bundled ontology (vault Ontology folder not readable)",
+                        color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -1,0 +1,422 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+
+# Doorbell / worker protocol (JSON-LD v1), advertised on Zenoh:
+#   vault/workers/<worker>     liveliness + status snapshot
+#   vault/request/<worker>     request ingress (VaultSearch #12)
+#   optional vault/rpc/<worker> fast-path queryable (key only, not a payload type)
+#   vault/callback/<bot>       callback payload
+# Source: vault note "Agent Doorbell and Callbacks over Zenoh", section 4
+# (registrar revision, 2026-11-20) and "Architecture decision (2026-11-29)".
+# Same namespace as core.ttl. Wire keys are ontology local names (camelCase);
+# enum values are the named-individual local names (caps v2 pattern).
+# Omit a key when the value is unknown or does not apply; never JSON null.
+# TowerX (VaultSearch #12) serves worker liveliness, request ingress, and callbacks.
+# Registrar placement (box hub vs note4c) is still open.
+#
+# Vaultgram (2026-12-07, vault note "Vaultgram"): requests may also be carried as vault
+# notes, with no registrar and no Zenoh required.
+#   Agents/Requests/YYYY-MM/<id>.md   request note (the sender is the only writer)
+#   Agents/Results/YYYY-MM/<id>.md    result note  (the named worker is the only writer;
+#                                     the existence of the file is the claim)
+# Notes are YAML frontmatter plus markdown, not JSON-LD. Their frontmatter keys are the
+# jsonField names below, so a note maps to the same terms as the JSON documents. This is
+# additive: doorbell-v1 payloads stay valid. See the section "Vaultgram" at the end of
+# this file and the README.
+
+# ---- Classes ---------------------------------------------------------------
+
+vault:Worker a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "Worker" ;
+    vault:jsonValue "Worker" ;
+    rdfs:comment "A doorbell worker on one Device (Qwen through a chat proxy, or grok -p). Advertised by the liveliness token vault/workers/<workerId>. Requests arrive on vault/request/<workerId> and, for Vaultgram, as request notes with to set to the workerId. Distinct from a Provider: vid:towerx-qwen is the chat provider; the worker IRI is vid:worker-towerx-qwen, and workerId is the Zenoh key suffix towerx-qwen." .
+
+[] a owl:AllDisjointClasses ;
+    owl:members ( vault:Worker vault:Provider vault:Model vault:ZenohRouter vault:VaultEventsHub vault:VaultEventsAgent ) .
+
+vault:WorkerStatus a owl:Class ;
+    rdfs:label "Worker status" ;
+    rdfs:comment "Live snapshot published next to the liveliness token. Online is not the same as healthy; a stuck worker is caught by ack and job timeouts." .
+
+vault:Idle a vault:WorkerStatus, owl:NamedIndividual ;
+    rdfs:label "idle" ; vault:jsonValue "Idle" ;
+    vault:jsonDoc "worker" ;
+    rdfs:comment "The worker is up and not running a job." .
+
+vault:Busy a vault:WorkerStatus, owl:NamedIndividual ;
+    rdfs:label "busy" ; vault:jsonValue "Busy" ;
+    vault:jsonDoc "worker" ;
+    rdfs:comment "The worker is running a job (one at a time)." .
+
+vault:QuietHours a vault:WorkerStatus, owl:NamedIndividual ;
+    rdfs:label "quiet hours" ; vault:jsonValue "QuietHours" ;
+    vault:jsonDoc "worker" ;
+    rdfs:comment "The worker is up but will not take jobs (nitro5 llama-server 23:00-07:00 local)." .
+
+vault:RunnerKind a owl:Class ;
+    rdfs:label "Runner kind" ;
+    rdfs:comment "How the doorbell runs a job on this worker." .
+
+vault:QwenProxy a vault:RunnerKind, owl:NamedIndividual ;
+    rdfs:label "Qwen via proxy" ; vault:jsonValue "QwenProxy" ;
+    vault:jsonDoc "worker" ;
+    rdfs:comment "Run through the host chat proxy (for example TowerX 127.0.0.1:8082, with that host's system prompt)." .
+
+vault:GrokCli a vault:RunnerKind, owl:NamedIndividual ;
+    rdfs:label "grok -p" ; vault:jsonValue "GrokCli" ;
+    vault:jsonDoc "worker" ;
+    rdfs:comment "Headless Grok Build via grok -p." .
+
+vault:LlamaSwitch a vault:RunnerKind, owl:NamedIndividual ;
+    rdfs:label "llama-server model switch" ; vault:jsonValue "LlamaSwitch" ;
+    vault:jsonDoc "worker" ;
+    rdfs:comment "List or switch the one llama-server model from a host-local allowlist (VaultSearch LlamaSwitch worker)." .
+
+vault:DoorbellRequest a owl:Class ;
+    rdfs:label "Doorbell request" ;
+    vault:jsonValue "DoorbellRequest" ;
+    rdfs:comment "A request for one worker: a doorbell-v1 message on vault/request/<workerId>, or a Vaultgram request note in the vault (see DoorbellRequestRecord). On the Zenoh-only path the to field may be a group address such as any-llm (a registrar forwards it to the first live worker). When the request is also or only carried as a vault note (deliveredVia VaultNote or Both, and always for a request note), to must be one named worker id, never a group address, because plain file sync has no lock and two workers could both claim the same note. No secrets in the body; records end up in the vault. The request message itself has no status; the record and the callback do." .
+
+vault:DoorbellCallback a owl:Class ;
+    rdfs:label "Doorbell callback" ;
+    vault:jsonValue "DoorbellCallback" ;
+    rdfs:comment "Payload published on vault/callback/<bot> when a request reaches a terminal state (done, or a non-processed reason). No result body. When a result note was written, optional resultRef is the vault-relative path of that note (Agents/Results/YYYY-MM/<id>.md)." .
+
+vault:DoorbellRequestRecord a owl:Class ;
+    rdfs:subClassOf vault:DoorbellRequest ;
+    rdfs:label "Doorbell request record" ;
+    vault:jsonValue "DoorbellRequestRecord" ;
+    rdfs:comment "A request plus its sender-side status, with exactly one writer. For a Vaultgram request note (Agents/Requests/YYYY-MM/<id>.md) the writer is the sender and there is no registrar; the note is the request itself, and only the sender edits it (timeouts, offline, expired and done are all marked by the sender). If a registrar is added later, it may be the single writer of the record instead. States: queued, sent, acked, done, or a non-processed reason (offline, timeout, expired, rejected, error). A Vaultgram sender starts at sent and does not use queued or acked. A request record never has the result-note states InProgress or Blocked." .
+
+vault:RequestMode a owl:Class ;
+    rdfs:label "Request mode" ;
+    rdfs:comment "How the request should be delivered: by a registrar over Zenoh, or by the sender and the worker through a vault request note (Vaultgram). The three modes are the same either way; only who carries them out differs." .
+
+vault:Now a vault:RequestMode, owl:NamedIndividual ;
+    rdfs:label "now" ; vault:jsonValue "Now" ;
+    vault:jsonDoc "request" ;
+    rdfs:comment "Run immediately or fail. If the worker is offline (or not able to take work), record Offline at once. A sender never leaves a Now request waiting for a sleeping host." .
+
+vault:At a vault:RequestMode, owl:NamedIndividual ;
+    rdfs:label "at" ; vault:jsonValue "At" ;
+    vault:jsonDoc "request" ;
+    rdfs:comment "Run at scheduledAt. If the worker is offline then, follow onMiss (Wait becomes when-available, or Fail). With a registrar the registrar holds the timer. Under Vaultgram there is no registrar timer: the sending bot writes (and optionally rings) the request at scheduledAt, and applies onMiss itself." .
+
+vault:WhenAvailable a vault:RequestMode, owl:NamedIndividual ;
+    rdfs:label "when available" ; vault:jsonValue "WhenAvailable" ;
+    vault:jsonDoc "request" ;
+    rdfs:comment "Send now if the worker is up; otherwise wait until it can take the job, or until expires. With a registrar the request is queued until the worker's liveliness token appears. Under Vaultgram the request note simply waits in the vault until the named worker scans and claims it (by writing the result note), up to expires, after which the sender records Expired." .
+
+vault:OnMiss a owl:Class ;
+    rdfs:label "On miss" ;
+    rdfs:comment "What happens if the worker is offline at scheduledAt (done by the registrar, or by the sending bot under Vaultgram). Only for mode At." .
+
+vault:Wait a vault:OnMiss, owl:NamedIndividual ;
+    rdfs:label "wait" ; vault:jsonValue "Wait" ;
+    vault:jsonDoc "request" ;
+    rdfs:comment "Become when-available (queue until the worker is back, or expires)." .
+
+vault:Fail a vault:OnMiss, owl:NamedIndividual ;
+    rdfs:label "fail" ; vault:jsonValue "Fail" ;
+    vault:jsonDoc "request" ;
+    rdfs:comment "Record Offline (or the appropriate non-processed reason) and stop." .
+
+vault:RequestStatus a owl:Class ;
+    rdfs:label "Request status" ;
+    rdfs:comment "Request and result states. On a request record or request note: queued, sent, acked, done are the success path (a Vaultgram sender uses sent then done); offline, timeout, expired, rejected, error are the non-processed reasons (flattened as statuses, not a separate non-processed value). On a callback: only the terminal ones. On a Vaultgram result note: InProgress, Done, Blocked or Error." .
+
+vault:Queued a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "queued" ; vault:jsonValue "Queued" ; vault:jsonDoc "request-record" .
+vault:Sent a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "sent" ; vault:jsonValue "Sent" ; vault:jsonDoc "request-record" .
+vault:Acked a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "acked" ; vault:jsonValue "Acked" ; vault:jsonDoc "request-record" .
+vault:Done a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "done" ; vault:jsonValue "Done" ; vault:jsonDoc "request-record" .
+vault:Offline a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "offline" ; vault:jsonValue "Offline" ; vault:jsonDoc "request-record" ;
+    rdfs:comment "Non-processed: the worker was not online (or not able to take work) when delivery was required." .
+vault:Timeout a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "timeout" ; vault:jsonValue "Timeout" ; vault:jsonDoc "request-record" ;
+    rdfs:comment "Non-processed: ack or job timeout (or, on a request note, no result within the request timeout, marked by the sender). This is the QwenProxy (and registrar) job-timeout status. A GrokCli job timeout is status Error with reason timeout, not this status." .
+vault:Expired a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "expired" ; vault:jsonValue "Expired" ; vault:jsonDoc "request-record" ;
+    rdfs:comment "Non-processed: when-available (or at + wait) passed expires." .
+vault:Rejected a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "rejected" ; vault:jsonValue "Rejected" ; vault:jsonDoc "request-record" .
+vault:Error a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "error" ; vault:jsonValue "Error" ; vault:jsonDoc "request-record" ;
+    rdfs:comment "Non-processed: the run failed. GrokCli uses this status with reason timeout when the child is killed at the deadline. Done is only for a zero exit with non-empty text; any other GrokCli exit is Error." .
+
+# ---- Worker properties -----------------------------------------------------
+
+vault:workerId a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "worker id" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Worker vault:WorkerSnapshot vault:WorkerRuntime ) ] ; rdfs:range xsd:string ;
+    vault:jsonField "workerId" ; vault:jsonDoc "worker" ;
+    rdfs:comment "Zenoh key suffix and the request to field (for example towerx-qwen, towerx-grok, nitro5-qwen, nitro5-grok, latitude-grok). Not the same string as the worker IRI local name, which is worker-<workerId> so it does not collide with a provider IRI. The caps v2 snapshot node (WorkerRuntime or WorkerSnapshot) reuses the same key and term to say which worker it describes." .
+
+vault:workerStatus a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "worker status" ; rdfs:domain vault:Worker ; rdfs:range vault:WorkerStatus ;
+    vault:jsonField "status" ; vault:jsonDoc "worker" ; vault:liveValue true ;
+    vault:liveSource "The doorbell process, published next to the liveliness token vault/workers/<workerId>." ;
+    rdfs:comment "Live. Omit the key when the snapshot does not include it. The token itself vanishing means the worker is gone." .
+
+vault:runnerKind a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "runner kind" ; rdfs:domain vault:Worker ; rdfs:range vault:RunnerKind ;
+    vault:jsonField "runnerKind" ; vault:jsonDoc "worker" ;
+    rdfs:comment "QwenProxy, GrokCli, or LlamaSwitch." .
+
+vault:rpcKey a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "RPC key" ; rdfs:domain vault:Worker ; rdfs:range xsd:string ;
+    vault:jsonField "rpcKey" ; vault:jsonDoc "worker" ;
+    rdfs:comment "Optional fast-path queryable, vault/rpc/<workerId>. Only for short lookups; recorded work goes through a request note (Vaultgram) or the registrar. Omit the key when the worker does not offer it." .
+
+vault:requestKey a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "request key" ; rdfs:domain vault:Worker ; rdfs:range xsd:string ;
+    vault:jsonField "requestKey" ; vault:jsonDoc "worker" ;
+    rdfs:comment "Zenoh key where this worker takes request messages, always vault/request/<workerId> (VaultSearch #12). The pattern is part of the protocol even when the snapshot omits this field. Not a live value. Distinct from the optional rpcKey fast path." .
+
+# hostedOn and deviceId are reused from core.ttl (same IRIs, same JSON keys).
+# Zenoh keys: vault/workers/<workerId> (liveliness + snapshot), vault/request/<workerId>
+# (request ingress), vault/callback/<bot> (callback), optional vault/rpc/<workerId>.
+
+# ---- Worker registry: static facts (what a worker SHOULD be and run with) --------------
+# Worker registry (2026-12-07, Pawel via Grok Bot): instances/workers.ttl is the static
+# registry. It says what a worker is and what it should run with. What it DOES run with is
+# reported live in caps v2 (vault:WorkerRuntime / vault:WorkerSnapshot in core.ttl).
+# Everything below is TTL only: none of these properties has a jsonField, so doorbell-v1
+# payloads, contexts and schemas are unchanged. Leave a property out when the vault has no
+# source for it. vault:targetRelease is the release the worker should be on. The live
+# vault:runsRelease is compared with it: the same IRI is up to date, a different release of
+# the same Software is behind, and a missing link on either side is unknown.
+
+vault:TrustLevel a owl:Class ;
+    rdfs:label "Trust level" ;
+    rdfs:comment "How much a sender can make a worker do. The level is the intended effective behaviour, not a config value: check permissionMode in caps against it. The trusted-sender list itself is not checked live." .
+
+vault:TrustReadOnly a vault:TrustLevel, owl:NamedIndividual ;
+    rdfs:label "read-only" ;
+    rdfs:comment "No sender can raise the turn budget or get write access. For GrokCli that means an empty trusted-sender list (VAULT_DOORBELL_GROK_TRUSTED_SENDERS set to an empty value) and no vault:trustedSender values. An unset list is NOT read-only: the code default trusts koder." .
+
+vault:TrustApprovedRestricted a vault:TrustLevel, owl:NamedIndividual ;
+    rdfs:label "approved, restricted" ;
+    rdfs:comment "An approved request from a trusted sender gets the larger turn budget, with the restricted permission profile (allow dirs and rules). Others stay at one turn, read-only. GrokCli with permissionMode restricted and a non-empty trusted-sender list." .
+
+vault:TrustApprovedFull a vault:TrustLevel, owl:NamedIndividual ;
+    rdfs:label "approved, full access" ;
+    rdfs:comment "An approved request from a trusted sender runs with bypassPermissions and the normal turn budget. Others stay at one turn, read-only. GrokCli with permissionMode full and a non-empty trusted-sender list." .
+
+vault:LaunchMethod a owl:Class ;
+    rdfs:label "Launch method" ;
+    rdfs:comment "How the doorbell process that hosts the worker is started and supervised on its host." .
+
+vault:LaunchSystemdUser a vault:LaunchMethod, owl:NamedIndividual ;
+    rdfs:label "systemd user service" ;
+    rdfs:comment "A systemd --user unit, for example vault-events-agent on TowerX and Nitro 5 (restart with systemctl --user restart vault-events-agent)." .
+
+vault:LaunchProotLoginTmux a vault:LaunchMethod, owl:NamedIndividual ;
+    rdfs:label "proot login shell in tmux" ;
+    rdfs:comment "Started from the logged-in Termux proot shell inside a tmux session (S24 Ultra: tmux session vaultgram, /root/bin/vaultgram-worker-login.sh), not through Termux RunCommandService. History: the first S24 runs went through RunCommandService and hung; retry 3 showed that the launch path alone was not the cause (a standalone pong worked from both), and the fix was in shared code (VaultSearch PR #21). So this is the deployed and verified path, not a proven requirement." .
+
+vault:RuntimeEnvironment a owl:Class ;
+    rdfs:label "Runtime environment" ;
+    rdfs:comment "The userland a worker runs in on its host, when that is not the host OS itself." .
+
+vault:EnvProotUbuntu a vault:RuntimeEnvironment, owl:NamedIndividual ;
+    rdfs:label "proot Ubuntu" ;
+    rdfs:comment "Ubuntu under proot-distro inside Termux on Android (no systemd as PID 1, vault-events is a glibc build while grok is static)." .
+
+vault:WorkerSetting a owl:Class ;
+    rdfs:label "Worker setting" ;
+    rdfs:comment "One named setting a worker is expected to run with: a name and the expected value. Names only, never secrets: a setting whose name suggests a key, token, secret, password or auth value is not allowed (SHACL), and values are short plain strings. A runtime property in caps that carries the same name in vault:reportsSetting is compared against settingValue as a string." .
+
+vault:workerOwner a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "worker owner" ; rdfs:domain vault:Worker ; rdfs:range xsd:string ;
+    rdfs:comment "Actor id (lower-case kebab, like from) of the person who owns the host and approves changes to the worker's config. Not the sender allowed to give it work (see trustLevel) and not who maintains the code. Static." .
+
+vault:trustLevel a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "trust level" ; rdfs:domain vault:Worker ; rdfs:range vault:TrustLevel ;
+    rdfs:comment "Intended trust level of the worker. Omit when the vault does not record it. Static." .
+
+vault:acceptsVaultgram a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "accepts Vaultgram" ; rdfs:domain vault:Worker ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when the worker is deployed with request-note scanning and has been seen to answer a request note (a result note written for its workerId). False when it is known not to. Omit when deployment is not evidenced: a build that can scan notes is not the same as a worker that does. Static." .
+
+vault:launchMethod a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "launch method" ; rdfs:domain vault:Worker ; rdfs:range vault:LaunchMethod ;
+    rdfs:comment "How the hosting doorbell process is started. Static." .
+
+vault:runtimeEnvironment a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "runtime environment" ; rdfs:domain vault:Worker ; rdfs:range vault:RuntimeEnvironment ;
+    rdfs:comment "The userland the worker runs in, when it is not the host OS (proot Ubuntu on the S24 Ultra). Omit for a worker that runs directly on the host. Static." .
+
+vault:requiresSetting a owl:ObjectProperty ;
+    rdfs:label "requires setting" ; rdfs:domain vault:Worker ; rdfs:range vault:WorkerSetting ;
+    rdfs:comment "A non-default setting this worker should run with, by name and expected value (VAULT_DOORBELL_GROK_DIAG=1 on the S24 Ultra). Only host-specific settings belong here; general bugs are fixed in shared code and are not quirks. Never a secret value. Compared with the live caps by tools/scripts (see README)." .
+
+vault:settingName a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "setting name" ; rdfs:domain vault:WorkerSetting ; rdfs:range xsd:string ;
+    rdfs:comment "Config key as written in the worker's config.env (upper-case with underscores), for example VAULT_DOORBELL_GROK_DIAG." .
+
+vault:settingValue a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "setting value" ; rdfs:domain vault:WorkerSetting ; rdfs:range xsd:string ;
+    rdfs:comment "Expected value as the config file writes it (1, full, stream-json). An empty string means the key is set and empty. No secrets, paths or whitespace." .
+
+vault:hostNote a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "host note" ; rdfs:domain vault:Worker ; rdfs:range xsd:string ;
+    rdfs:comment "Vault-relative path of the device note that has the section Worker quirks for this worker (for example Inventory/Phones/S24 Ultra.md). It must be one of the host Device's vaultNote paths. Omit it until the note has that section." .
+
+vault:doorbellDevice a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "doorbell device" ; rdfs:domain vault:Worker ; rdfs:range xsd:string ;
+    rdfs:comment "Value of VAULT_DOORBELL_DEVICE for the process that hosts the worker: the device id the doorbell reports, and, per the S24 task note, its Zenoh peer id in agent mode (s24-termux on the S24 Ultra, distinct from the VaultHome peer s24). Lower-case kebab. It can differ from the Device's deviceId; the Device is the hostedOn IRI. Workers in one process share it. Static." .
+
+# Trusted senders. The GrokCli config key is VAULT_DOORBELL_GROK_TRUSTED_SENDERS
+# (default koder). On QwenProxy and LlamaSwitch this is recorded intent; their
+# runtime may not enforce it. The live caps field trustedSenders is informational
+# only; it is not compared with this list.
+
+vault:trustedSender a owl:DatatypeProperty ;
+    rdfs:label "trusted sender" ; rdfs:domain vault:Worker ; rdfs:range xsd:string ;
+    rdfs:comment "One sender id (lower-case kebab, the same pattern as from) that may use the approved turn budget on this worker. Repeat the property once per sender. Static and permanent. Distinct from workerOwner. The live caps field trustedSenders may report the effective list, but that report is informational and is not checked against this property." .
+
+vault:targetRelease a owl:ObjectProperty ;
+    rdfs:label "target release" ; rdfs:domain vault:Worker ; rdfs:range vault:SoftwareRelease ;
+    rdfs:comment "A SoftwareRelease this worker should be running. Static, workers.ttl only, no jsonField, so it is not a doorbell-v1 or caps field. Repeat once per program. Compare with the live runsRelease: the same IRI is up to date, a different release of the same Software is behind, and a missing link on either side is unknown. Koder, or whoever merges a release, maintains these links. Omit when no target has been recorded." .
+
+# ---- Request / callback / record properties --------------------------------
+
+vault:requestId a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "request id" ; rdfs:range xsd:string ;
+    vault:jsonField "id" ; vault:jsonDoc "request" ;
+    rdfs:comment "Unique request id, used for dedupe, ack, the log file name, the callback id, and the request and result note file names (Agents/Requests/YYYY-MM/<id>.md, Agents/Results/YYYY-MM/<id>.md; the same id on both). Ids SHOULD end with -YYYYMMDD-HHMM in local Europe/Zurich (CET/CEST) time, for example who-is-simon-20261129-2334, so result notes are easy to housekeep. That suffix is a convention, not a schema or SHACL constraint: older forms such as 2026-11-20-0001 remain valid." .
+
+vault:fromActor a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "from" ; rdfs:range xsd:string ;
+    vault:jsonField "from" ; vault:jsonDoc "request" ;
+    rdfs:comment "Actor id in the from field. On a request this is the requester (for example grok-bot). On a callback this is who is reporting (the worker id, or the registrar)." .
+
+vault:toActor a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "to" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:DoorbellRequest vault:DoorbellResultNote ) ] ; rdfs:range xsd:string ;
+    vault:jsonField "to" ; vault:jsonDoc "request" ;
+    rdfs:comment "One worker id. On the Zenoh-only path (deliveredVia omitted or ZenohMessage) it may instead be a group address such as any-llm (first live worker takes it); that stays legal. When the request is carried as a vault note (deliveredVia VaultNote or Both, and always on a Vaultgram request note) it must be one named worker id and never a group address; group addresses use the reserved prefixes any- and all-, so no worker id may start with them. Never rename or reuse this property for a group concept." .
+
+vault:requestMode a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "mode" ; rdfs:domain vault:DoorbellRequest ; rdfs:range vault:RequestMode ;
+    vault:jsonField "mode" ; vault:jsonDoc "request" .
+
+vault:scheduledAt a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "at" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:dateTime ;
+    vault:jsonField "at" ; vault:jsonDoc "request" ;
+    rdfs:comment "When to send, for mode At. An aware ISO-8601 dateTime (the note's informal '2026-11-21 06:30' is written with a Zurich offset). Omit for other modes." .
+
+vault:onMiss a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "on miss" ; rdfs:domain vault:DoorbellRequest ; rdfs:range vault:OnMiss ;
+    vault:jsonField "onMiss" ; vault:jsonDoc "request" ;
+    rdfs:comment "Only for mode At. Omit otherwise. The note's YAML used on_miss; the wire name is onMiss (caps v2 camelCase)." .
+
+vault:expires a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "expires" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:duration ;
+    vault:jsonField "expires" ; vault:jsonDoc "request" ;
+    rdfs:comment "How long to wait, for WhenAvailable and for At + Wait: how long a registrar queue entry, or a waiting Vaultgram request note, stays open before the sender records Expired. The note's '48h' is the duration PT48H. A duration, not an absolute dateTime. Omit when it does not apply (Now, and At + Fail)." .
+
+vault:timeout a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "timeout" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:duration ;
+    vault:jsonField "timeout" ; vault:jsonDoc "request" ;
+    rdfs:comment "How long a running job may take. The note's '10m' is the duration PT10M. Omit when unset (the worker then uses its configured default; GrokCli defaults to 1800 seconds). A request timeout is capped at 30 minutes for every runner. When a GrokCli child is still running at the deadline, the worker kills it and the callback is status Error with reason exactly timeout. The QwenProxy runner is unchanged: a job timeout is status Timeout." .
+
+vault:callbackBot a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "callback" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:string ;
+    vault:jsonField "callback" ; vault:jsonDoc "request" ;
+    rdfs:comment "Which bot to ping on vault/callback/<bot> when the request terminates." .
+
+vault:approved a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "approved" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:boolean ;
+    vault:jsonField "approved" ; vault:jsonDoc "request" ;
+    rdfs:comment "Sudo, installs, deletes or service changes only when true. Omit when not set; omission means not approved. GrokCli also uses this for the turn budget: the worker runs with one turn unless approved is true and from is on that worker's trusted-sender list (host-local config VAULT_DOORBELL_GROK_TRUSTED_SENDERS, default koder). That list is worker config, not a request field. approved alone does not raise the budget." .
+
+vault:maxTurns a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "max turns" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:positiveInteger ;
+    vault:jsonField "maxTurns" ; vault:jsonDoc "request" ;
+    rdfs:comment "Optional cap on how many turns a GrokCli job may take (integer >= 1). The worker computes a budget of 1, or of its host-local approved budget (VAULT_DOORBELL_GROK_MAX_TURNS_APPROVED, default 30) only when approved is true and from is on that worker's trusted-sender list. maxTurns may only lower that budget; it is clamped to the budget and can never raise it. Omit to use the budget as-is. QwenProxy ignores this field." .
+
+vault:requestBody a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "body" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:DoorbellRequest vault:DoorbellResultNote ) ] ; rdfs:range xsd:string ;
+    vault:jsonField "body" ; vault:jsonDoc "request" ;
+    rdfs:comment "The request text. No secrets. On a result note the frontmatter body is this request text (copied from the request); the markdown body below the frontmatter is the worker's answer." .
+
+vault:requestStatus a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "request status" ; rdfs:range vault:RequestStatus ;
+    vault:jsonField "status" ; vault:jsonDoc "callback" ;
+    rdfs:comment "On a record or request note: any of the nine request states (a Vaultgram sender uses Sent, Done and the five non-processed reasons). On a callback: a terminal state (Done, or a non-processed reason). On a Vaultgram result note: InProgress, Done, Blocked or Error." .
+
+vault:reason a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "reason" ; rdfs:range xsd:string ;
+    vault:jsonField "reason" ; vault:jsonDoc "callback" ;
+    rdfs:comment "Optional free-text detail on a callback or record. The category is requestStatus (Offline, Timeout, …); do not repeat the enum here. One conventional value: when GrokCli hits its deadline, status is Error and reason is the exact string timeout (not status Timeout). Reason stays a string, not an enum, because that wire value is lowercase and would collide with the RequestStatus individual Timeout (jsonValue Timeout). Other Error reasons stay free-text (for example a non-zero exit). Omit when there is nothing to add." .
+
+vault:timestamp a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "timestamp" ; rdfs:range xsd:dateTime ;
+    vault:jsonField "ts" ; vault:jsonDoc "callback" ;
+    rdfs:comment "When the callback or record state was written, as an aware ISO-8601 dateTime." .
+
+vault:resultRef a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "result ref" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:DoorbellCallback vault:DoorbellRequestRecord ) ] ; rdfs:range xsd:string ;
+    vault:jsonField "resultRef" ; vault:jsonDoc "callback" ;
+    rdfs:comment "Optional vault-relative path of the result note. On a callback, and on a request record or Vaultgram request note once the sender has seen the result. Only on status Done, or Error when a partial answer was written. Convention: Agents/Results/YYYY-MM/<id>.md (YYYY-MM is the local Europe/Zurich year-month from the id suffix when present, otherwise the month the note is written). The callback payload itself still has no result body." .
+
+# ---- Vaultgram: note-delivered requests (additive; doorbell-v1 stays valid) ----
+# Source: vault note "Vaultgram" (2026-12-07), section "For Ontek: ontology changes".
+# Reused unchanged: DoorbellRequestRecord is the request note class (no VaultgramRequest
+# subclass); requestId, fromActor, toActor, requestMode, scheduledAt, onMiss, expires,
+# timeout, callbackBot, approved, maxTurns, requestBody, requestStatus, reason, timestamp.
+# New: DoorbellResultNote, requestRef, resultWorker, DeliveryChannel and deliveredVia,
+# and the result-note states InProgress and Blocked.
+# Path patterns (also in shapes/doorbell.shacl.ttl and the JSON schemas):
+#   request note  ^Agents/Requests/[0-9]{4}-(0[1-9]|1[0-2])/[^/]+[.]md$
+#   result note   ^Agents/Results/[0-9]{4}-(0[1-9]|1[0-2])/[^/]+[.]md$
+#   thread note   ^Agents/Threads/.+[.]md$   (convention only, no shape yet)
+
+vault:DoorbellResultNote a owl:Class ;
+    rdfs:label "Doorbell result note" ;
+    vault:jsonValue "DoorbellResultNote" ;
+    rdfs:comment "A worker-written vault result note at Agents/Results/YYYY-MM/<id>.md, with the same id as the request. Only the worker writes it, and a note is never overwritten by another claim. The existence of the file is the claim on the matching request: once it exists no other worker may take the job. The worker creates it as InProgress and updates the same file to Done, Blocked or Error (a short job may write Done as the first and only version, which also counts as the claim). Frontmatter keys: id, from, to, worker, status, ts, body (the request text), optional requestRef and reason. The markdown body is the answer. Result notes predate Vaultgram (2026-11-30). No secrets." .
+
+vault:requestRef a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "request ref" ; rdfs:domain vault:DoorbellResultNote ; rdfs:range xsd:string ;
+    vault:jsonField "requestRef" ; vault:jsonDoc "result-note" ;
+    rdfs:comment "Optional vault-relative path of the request note (Agents/Requests/YYYY-MM/<id>.md), on a result note, pointing back at the request. The file name must be the result's own id. The request note does not carry this field on itself. It parallels resultRef." .
+
+vault:resultWorker a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "result worker" ; rdfs:domain vault:DoorbellResultNote ; rdfs:range xsd:string ;
+    vault:jsonField "worker" ; vault:jsonDoc "result-note" ;
+    rdfs:comment "The worker id that wrote the result note: the frontmatter key worker, used by every live result note (46 of 46 on 2026-12-07, and equal to to in each). Usually the same string as to. It differs only for a legacy Zenoh-only request that named a group address, where to is the group and worker is the one that took it. Same value space as workerId (a kebab-case worker id), but a separate property: workerId has the domain Worker (a hosted service), and one property carries one jsonField." .
+
+vault:InProgress a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "in progress" ; vault:jsonValue "InProgress" ; vault:jsonDoc "result-note" ;
+    rdfs:comment "Result note only: the worker has claimed the request by creating the result note and is still working. Not a request record, request note or callback status." .
+vault:Blocked a vault:RequestStatus, owl:NamedIndividual ;
+    rdfs:label "blocked" ; vault:jsonValue "Blocked" ; vault:jsonDoc "result-note" ;
+    rdfs:comment "Result note only: the worker has claimed the request but cannot finish (needs input, missing approval, or a host limit). Not a request record, request note or callback status. How a sender closes its own request note after a Blocked result is an open point; the sender may use any of its own terminal statuses." .
+
+vault:DeliveryChannel a owl:Class ;
+    rdfs:label "Delivery channel" ;
+    rdfs:comment "How a request was offered to its worker: as a vault note, as a Zenoh doorbell message, or both." .
+
+vault:VaultNote a vault:DeliveryChannel, owl:NamedIndividual ;
+    rdfs:label "vault note" ; vault:jsonValue "VaultNote" ; vault:jsonDoc "request" ;
+    rdfs:comment "Left as a request note in the vault; no Zenoh request put, or none that matters. The usual Vaultgram channel." .
+vault:ZenohMessage a vault:DeliveryChannel, owl:NamedIndividual ;
+    rdfs:label "Zenoh message" ; vault:jsonValue "ZenohMessage" ; vault:jsonDoc "request" ;
+    rdfs:comment "A doorbell put on vault/request/<workerId> only, with no request note (the doorbell-v1 path). The default when deliveredVia is omitted." .
+vault:Both a vault:DeliveryChannel, owl:NamedIndividual ;
+    rdfs:label "both" ; vault:jsonValue "Both" ; vault:jsonDoc "request" ;
+    rdfs:comment "A request note was written and the doorbell was rung with the same id. The note is the source of truth; the ring is only faster." .
+
+vault:deliveredVia a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "delivered via" ; rdfs:domain vault:DoorbellRequest ; rdfs:range vault:DeliveryChannel ;
+    vault:jsonField "deliveredVia" ; vault:jsonDoc "request" ;
+    rdfs:comment "How this request was offered: as a vault note, as a Zenoh doorbell message, or both. Optional; omit when unknown (equivalent to ZenohMessage for a JSON-LD message on vault/request/<workerId>). A request note is always delivered as a vault note, so on a note it is VaultNote or Both, and a tool that reads a note from Agents/Requests/ takes VaultNote when the key is absent. When VaultNote or Both, to must be one named worker id (see toActor)." .

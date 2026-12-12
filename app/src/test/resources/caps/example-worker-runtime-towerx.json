@@ -1,0 +1,35 @@
+{
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
+  "schemaVersion": 2,
+  "@graph": [
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-grok-runtime",
+      "@type": "WorkerRuntime",
+      "runtimeOf": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-grok",
+      "workerId": "towerx-grok",
+      "binaryVersion": "vault-events 0.1.0+5cc72be",
+      "ontologyVersion": "0.1.0+77eacfa",
+      "outputMode": "stream-json",
+      "diagMode": "off",
+      "finishGraceSecs": 20,
+      "permissionMode": "full",
+      "trustedSenders": "koder,grok-bot,ontek,embruster"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-qwen-runtime",
+      "@type": "WorkerRuntime",
+      "runtimeOf": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-qwen",
+      "workerId": "towerx-qwen",
+      "binaryVersion": "vault-events 0.1.0+5cc72be",
+      "ontologyVersion": "0.1.0+77eacfa"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-llama-runtime",
+      "@type": "WorkerRuntime",
+      "runtimeOf": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-llama",
+      "workerId": "towerx-llama",
+      "binaryVersion": "vault-events 0.1.0+5cc72be",
+      "ontologyVersion": "0.1.0+77eacfa"
+    }
+  ]
+}
