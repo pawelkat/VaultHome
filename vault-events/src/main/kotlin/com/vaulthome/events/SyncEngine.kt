@@ -76,6 +76,11 @@ class SyncEngine(
     private val watchKeys: List<String> = emptyList(),
     /** `(key, payload)` for [watchKeys]. Transport thread. */
     private val onKeySample: (String, String) -> Unit = { _, _ -> },
+    /**
+     * Build string (vaulthome <version>+<sha>). When set, the engine answers vault/caps/<device> with an
+     * AgentSyncStatus and a SoftwareInventory naming this build ([CapsStatus]). Null = no caps.
+     */
+    private val capsBuild: String? = null,
 ) {
     init {
         core.log = log
@@ -108,8 +113,12 @@ class SyncEngine(
     @Volatile var status = EngineStatus(mode = config.mode)
         private set
 
+    /** Catch-up state, times and counts for the caps AgentSyncStatus. */
+    val syncStatus = SyncStatusTracker()
+
     private fun update(f: (EngineStatus) -> EngineStatus) {
         status = f(status).copy(tracked = core.state.entries.size)
+        runCatching { syncStatus.counts(core.state) }
         onStatus(status)
     }
 
@@ -184,6 +193,15 @@ class SyncEngine(
             l.serveBlobs(core.device, { sha, i, cs -> outgoing.chunk(sha, i, cs) }, { outgoing.label(it) }, log)
         } catch (e: Throwable) {
             log("serving blobs failed: $e")
+        }
+        if (capsBuild != null && CapsStatus.deviceOk(core.device)) {
+            try {
+                l.serveQueryable(CapsStatus.key(core.device)) {
+                    CapsStatus.document(core.device, syncStatus.snapshot(), capsBuild, System.currentTimeMillis())
+                }
+            } catch (e: Throwable) {
+                log("caps queryable failed: $e")
+            }
         }
         try {
             l.subscribeHubPresence { present ->
@@ -329,6 +347,7 @@ class SyncEngine(
             val ancestors = historyAncestors(ev.path, ev.stamp.sha256)
             val a = core.onIncoming(ev, ancestors, contentFile)
             if (a.changed) log(appliedLine(ev))
+            if (a.changed) syncStatus.applied(System.currentTimeMillis())
             if (a.changed || a.conflicts.isNotEmpty()) {
                 update {
                     it.copy(
@@ -366,12 +385,15 @@ class SyncEngine(
 
     private fun catchUpOrSchedule() {
         val t0 = System.currentTimeMillis()
+        var threw = false
         val ok = try {
             catchUp()
         } catch (e: Throwable) {
             log("catch-up failed: ${e.message ?: e.javaClass.simpleName}")
+            threw = true
             false
         }
+        if (threw) syncStatus.failedNoted() else if (!ok) syncStatus.failed(SyncErrorReason.NO_HUB_ANSWERED)
         if (ok) {
             catchupFailures = 0
             retryTask?.cancel(false)
@@ -414,7 +436,13 @@ class SyncEngine(
     private fun catchUp(): Boolean {
         val l = link ?: return false
         val tStart = System.currentTimeMillis()
-        val index = l.fetchIndex(options.queryTimeoutMs)
+        syncStatus.catchUpStarted()
+        val index = try {
+            l.fetchIndex(options.queryTimeoutMs)
+        } catch (e: Throwable) {
+            syncStatus.note(SyncErrorReason.REPLY_UNREADABLE)
+            throw e
+        }
         if (index == null) {
             update { it.copy(lastCatchUp = "no hub answered the catch-up query") }
             return false
@@ -428,7 +456,8 @@ class SyncEngine(
         var failed = 0
         val changed = ArrayList<String>()
         val notes = ArrayList<SyncedNote>()
-        for (p in fetch) {
+        for ((i, p) in fetch.withIndex()) {
+            syncStatus.progress(i, fetch.size)
             val t0 = System.currentTimeMillis()
             val hubStamp = byPath[p]
             if (hubStamp != null && core.adoptIfSame(hubStamp)) {
@@ -476,7 +505,12 @@ class SyncEngine(
             } else if (!ev.isBlobRef) {
                 fetched++
             }
-            val a = core.onIncoming(ev, ancestors, contentFile)
+            val a = try {
+                core.onIncoming(ev, ancestors, contentFile)
+            } catch (e: Throwable) {
+                syncStatus.note(SyncErrorReason.APPLY_FAILED)
+                throw e
+            }
             if (a.changed) log("catch-up: ${appliedLine(ev)}")
             if (a.changed) { applied++; changed += p }
             notes += SyncNotices.fromIncoming(ev, a, core.device)
@@ -487,7 +521,14 @@ class SyncEngine(
         }
         val out = republish.mapNotNull { core.republish(it) }
         publishAll(out)
-        core.saveIfDirty()
+        try {
+            core.saveIfDirty()
+        } catch (e: Throwable) {
+            syncStatus.note(SyncErrorReason.STATE_NOT_SAVED)
+            throw e
+        }
+        syncStatus.finished(failed, System.currentTimeMillis())
+        syncStatus.counts(core.state)
         val elapsed = (System.currentTimeMillis() - tStart) / 1000.0
         val summary = "catch-up: ${index.stamps.size} listed, $fetched fetched, $failed failed in ${"%.1f".format(java.util.Locale.ROOT, elapsed)}s"
         val msg = "hub ${index.hub}: ${index.stamps.size} stored, fetched ${fetch.size - adopted}, adopted $adopted, applied $applied, conflicts $conflicts, republished ${out.size}"
@@ -530,6 +571,7 @@ class SyncEngine(
                 }
                 val t0 = System.currentTimeMillis()
                 l.publish(toSend)
+                syncStatus.published(System.currentTimeMillis())
                 val b = toSend.blob
                 log(publishedLine(ev) + if (b != null) " as blob (${b.size} B, ${b.chunks} chunks of ${b.chunkSize} B, sha256 ${ev.stamp.sha256.take(12)})" else "")
                 if (!ev.stamp.deleted && ev.stamp.sha256.isNotEmpty()) {

@@ -1,0 +1,187 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# Slice 7 shapes: the software inventory of a device (vault:SoftwareInventory, vault:InstalledSoftware).
+#
+# Validation works on one caps document alone. Two checks use instances/software.ttl and fire only
+# when it is loaded next to the document: the release belongs to the program (see the end).
+#
+# Display hints, read like the ones in sync-status.shacl.ttl. A viewer shows an inventory as a list
+# with one row or card per InstalledSoftware, sorted by the label of its vault:Software. Inside a
+# row it reads the fields in sh:order. sh:order is one number across the whole node; sh:group
+# names a sh:PropertyGroup with a label, a comment and an order.
+
+<https://pawelkat.github.io/vault-ontology/shapes/software-inventory> a owl:Ontology ;
+    rdfs:comment "SHACL shapes and display hints for the device software inventory, slice 7." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "xsd"   ; sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI ] .
+
+vshape:SoftwareGroupProgram a sh:PropertyGroup ;
+    rdfs:label "Program" ; sh:order 10 ;
+    rdfs:comment "One installed program: its name, version and whether it is running." .
+
+vshape:SoftwareGroupSource a sh:PropertyGroup ;
+    rdfs:label "About this report" ; sh:order 90 ;
+    rdfs:comment "Which device this list is for, who sent it, and when it was taken." .
+
+# ---- The list for one device ---------------------------------------------------
+
+vshape:SoftwareInventoryShape a sh:NodeShape ;
+    sh:targetClass vault:SoftwareInventory ;
+    sh:property [
+        sh:path vault:hasInstalledSoftware ; sh:group vshape:SoftwareGroupProgram ; sh:order 11 ;
+        sh:minCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A software inventory lists at least one InstalledSoftware. Publish no inventory when nothing is known." ;
+    ] ;
+    sh:property [
+        sh:path vault:observedAt ; sh:group vshape:SoftwareGroupSource ; sh:order 91 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:pattern "(Z|[+-][0-9]{2}:[0-9]{2})$" ;
+        sh:message "A software inventory has exactly one observedAt, an xsd:dateTime with a UTC offset or Z." ;
+    ] ;
+    sh:property [
+        sh:path vault:snapshotOf ; sh:group vshape:SoftwareGroupSource ; sh:order 92 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:pattern "^https://pawelkat\\.github\\.io/vault-ontology/id/[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A software inventory is snapshotOf exactly one device IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:publishedOn ; sh:group vshape:SoftwareGroupSource ; sh:order 93 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A software inventory is publishedOn exactly one device IRI." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "A software inventory IRI is the device IRI plus -software (vid:towerx-software)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:snapshotOf ?d .
+                FILTER (STR($this) != CONCAT(STR(?d), "-software"))
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "Every program in an inventory is installed on the device the inventory is about." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:snapshotOf ?d ; vault:hasInstalledSoftware ?e .
+                ?e vault:installedOn ?o .
+                FILTER (?o != ?d)
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "A program that started is not later than the time the inventory was taken (startedAt is not later than observedAt)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:observedAt ?obs ; vault:hasInstalledSoftware ?e .
+                ?e vault:startedAt ?st .
+                FILTER (?st > ?obs)
+            }""" ;
+    ] .
+
+# ---- One program on one device -----------------------------------------------
+
+vshape:InstalledSoftwareShape a sh:NodeShape ;
+    sh:targetClass vault:InstalledSoftware ;
+    sh:property [
+        sh:path vault:ofSoftware ; sh:group vshape:SoftwareGroupProgram ; sh:order 21 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "An installed program is of exactly one Software." ;
+    ] ;
+    sh:property [
+        sh:path vault:installedRelease ; sh:group vshape:SoftwareGroupProgram ; sh:order 22 ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:pattern "^https://pawelkat\\.github\\.io/vault-ontology/id/release-[a-z0-9]+(-[a-z0-9.]+)*$" ;
+        sh:message "An installed program has at most one release, and its IRI is vid:release-<program>-<version or short sha>." ;
+    ] ;
+    sh:property [
+        sh:path vault:running ; sh:group vshape:SoftwareGroupProgram ; sh:order 23 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "An installed program says running true or false." ;
+    ] ;
+    sh:property [
+        sh:path vault:startedAt ; sh:group vshape:SoftwareGroupProgram ; sh:order 24 ;
+        sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:pattern "(Z|[+-][0-9]{2}:[0-9]{2})$" ;
+        sh:message "startedAt is at most one xsd:dateTime with a UTC offset or Z." ;
+    ] ;
+    sh:property [
+        sh:path vault:installedOn ; sh:group vshape:SoftwareGroupSource ; sh:order 94 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "An installed program is installedOn exactly one device IRI." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "An installed program IRI is the device IRI, the program name and -installed (vid:towerx-vault-searchd-installed)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:installedOn ?d ; vault:ofSoftware ?sw .
+                FILTER (STR($this) != CONCAT(STR(?d), "-", STRAFTER(STR(?sw), "/id/"), "-installed"))
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "A device has at most one installation of each program." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:installedOn ?d ; vault:ofSoftware ?sw .
+                ?other vault:installedOn ?d ; vault:ofSoftware ?sw .
+                FILTER (?other != $this)
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "A program that is not running has no startedAt." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:startedAt ?st .
+                FILTER NOT EXISTS { $this vault:running true }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "The release belongs to the program: its IRI starts with release- and the program name (release-vault-searchd-f10d3a4 for vault-searchd)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:ofSoftware ?sw ; vault:installedRelease ?rel .
+                FILTER (!STRSTARTS(STR(?rel), CONCAT("https://pawelkat.github.io/vault-ontology/id/release-", STRAFTER(STR(?sw), "/id/"), "-")))
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "An installed program is listed by a software inventory in the same document." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS { ?inv vault:hasInstalledSoftware $this }
+            }""" ;
+    ] .
+
+# ---- Needs instances/software.ttl in the data graph -----------------------------
+
+vshape:InstalledSoftwareReleaseShape a sh:NodeShape ;
+    sh:targetClass vault:InstalledSoftware ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/software-inventory> ;
+        sh:message "The release is a release of this program (releaseOf in instances/software.ttl)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:ofSoftware ?sw ; vault:installedRelease ?rel .
+                ?rel vault:releaseOf ?other .
+                FILTER (?other != ?sw)
+            }""" ;
+    ] .

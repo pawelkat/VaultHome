@@ -1,0 +1,339 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# Slice 7 shapes: the vault sync status node in caps v2 (vault:AgentSyncStatus, vault:HubSyncStatus).
+#
+# Two jobs.
+# 1. Validation. Everything here works on one caps document alone. The topology cross-checks at the
+#    end only fire when instances/sync.ttl is loaded with the document.
+# 2. Display hints for a viewer. sh:order and sh:group on a property shape say where a field goes.
+#    sh:order is a plain number, smaller first, across the whole node. sh:group points to a
+#    sh:PropertyGroup, which has a label, a comment and its own sh:order. A viewer reads the field
+#    caption from skos:prefLabel, the long help text from rdfs:comment and the unit from
+#    vault:displayUnit on the term in ontology/core.ttl, and the order and group from this file.
+#    The viewer picks the shapes for a node by walking from its class up to vault:SyncStatus, so a
+#    HubSyncStatus gets the SyncStatusShape fields plus the HubSyncStatusShape fields.
+
+<https://pawelkat.github.io/vault-ontology/shapes/sync-status> a owl:Ontology ;
+    rdfs:comment "SHACL shapes and display hints for the vault sync status node, slice 7." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "xsd"   ; sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI ] .
+
+# ---- Display groups --------------------------------------------------------
+
+vshape:SyncGroupActivity a sh:PropertyGroup ;
+    rdfs:label "Activity" ; sh:order 10 ;
+    rdfs:comment "When this device last took in and sent changes." .
+
+vshape:SyncGroupCatchUp a sh:PropertyGroup ;
+    rdfs:label "Catch-up" ; sh:order 20 ;
+    rdfs:comment "Whether the device is comparing itself with the hub, how far it got, and what is waiting." .
+
+vshape:SyncGroupLocal a sh:PropertyGroup ;
+    rdfs:label "On this device" ; sh:order 30 ;
+    rdfs:comment "How much of the vault this device holds." .
+
+vshape:SyncGroupHub a sh:PropertyGroup ;
+    rdfs:label "On the hub" ; sh:order 40 ;
+    rdfs:comment "What the hub stores: live notes and remembered deletions." .
+
+vshape:SyncGroupBuild a sh:PropertyGroup ;
+    rdfs:label "Software" ; sh:order 50 ;
+    rdfs:comment "Which program does the syncing. Follow it to its name, version and running state." .
+
+vshape:SyncGroupSource a sh:PropertyGroup ;
+    rdfs:label "About this report" ; sh:order 90 ;
+    rdfs:comment "Which agent or hub this describes, which device sent it, and when it was taken." .
+
+# ---- Fields every sync status has -------------------------------------------
+
+vshape:SyncStatusShape a sh:NodeShape ;
+    sh:targetClass vault:SyncStatus ;
+    sh:property [
+        sh:path vault:observedAt ; sh:group vshape:SyncGroupSource ; sh:order 91 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:pattern "(Z|[+-][0-9]{2}:[0-9]{2})$" ;
+        sh:message "A sync status has exactly one observedAt, an xsd:dateTime with a UTC offset or Z." ;
+    ] ;
+    sh:property [
+        sh:path vault:snapshotOf ; sh:group vshape:SyncGroupSource ; sh:order 92 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:pattern "^https://pawelkat\\.github\\.io/vault-ontology/id/[a-z0-9]+(-[a-z0-9]+)*-(agent|hub)$" ;
+        sh:message "A sync status is snapshotOf exactly one agent or hub IRI (vid:<name>-agent or vid:<name>-hub)." ;
+    ] ;
+    sh:property [
+        sh:path vault:publishedOn ; sh:group vshape:SyncGroupSource ; sh:order 93 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A sync status is publishedOn exactly one device IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:syncProgram ; sh:group vshape:SyncGroupBuild ; sh:order 51 ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:pattern "^https://pawelkat\\.github\\.io/vault-ontology/id/[a-z0-9]+(-[a-z0-9]+)*-installed$" ;
+        sh:message "A sync status has at most one syncProgram, the IRI of an InstalledSoftware entry (vid:<device>-<program>-installed)." ;
+    ] ;
+    sh:property [
+        sh:path vault:lastSyncAt ; sh:group vshape:SyncGroupActivity ; sh:order 11 ;
+        sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:pattern "(Z|[+-][0-9]{2}:[0-9]{2})$" ;
+        sh:message "lastSyncAt is at most one xsd:dateTime with a UTC offset or Z." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "A sync status IRI is the IRI of what it observes plus -sync (vid:towerx-agent-sync)." ;
+        sh:select """
+            SELECT $this ?snap WHERE {
+                $this vault:snapshotOf ?snap .
+                FILTER (STR($this) != CONCAT(STR(?snap), "-sync"))
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "syncProgram is installed on the device that publishes the status." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:syncProgram ?e ; vault:publishedOn ?p .
+                ?e vault:installedOn ?d .
+                FILTER (?d != ?p)
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "syncProgram is the vault-events or VaultHome installation." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:syncProgram ?e .
+                ?e vault:ofSoftware ?sw .
+                FILTER (STRAFTER(STR(?sw), "/id/") NOT IN ("vault-events", "vaulthome"))
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "lastSyncAt is not later than observedAt." ;
+        sh:select """
+            SELECT $this ?last WHERE {
+                $this vault:lastSyncAt ?last ; vault:observedAt ?obs .
+                FILTER (?last > ?obs)
+            }""" ;
+    ] .
+
+# ---- Agent: the vault-events CLI on a device, and VaultHome on the phone -----
+
+vshape:AgentSyncStatusShape a sh:NodeShape ;
+    sh:targetClass vault:AgentSyncStatus ;
+    sh:property [
+        sh:path vault:snapshotOf ;
+        sh:pattern "-agent$" ;
+        sh:message "An agent sync status is snapshotOf an agent IRI (vid:<name>-agent)." ;
+    ] ;
+    sh:property [
+        sh:path vault:lastPublishAt ; sh:group vshape:SyncGroupActivity ; sh:order 12 ;
+        sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:pattern "(Z|[+-][0-9]{2}:[0-9]{2})$" ;
+        sh:message "lastPublishAt is at most one xsd:dateTime with a UTC offset or Z." ;
+    ] ;
+    sh:property [
+        sh:path vault:catchUpState ; sh:group vshape:SyncGroupCatchUp ; sh:order 21 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:CatchUpIdle vault:CatchUpRunning vault:CatchUpError ) ;
+        sh:message "An agent sync status has exactly one catchUpState: CatchUpIdle, CatchUpRunning or CatchUpError." ;
+    ] ;
+    sh:property [
+        sh:path vault:catchUpDone ; sh:group vshape:SyncGroupCatchUp ; sh:order 22 ;
+        sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "catchUpDone is one non-negative integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:catchUpTotal ; sh:group vshape:SyncGroupCatchUp ; sh:order 23 ;
+        sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "catchUpTotal is one non-negative integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:catchUpErrorReason ; sh:group vshape:SyncGroupCatchUp ; sh:order 24 ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:SyncErrorNoHubAnswered vault:SyncErrorReplyUnreadable vault:SyncErrorApplyFailed vault:SyncErrorStateNotSaved vault:SyncErrorOther ) ;
+        sh:message "catchUpErrorReason is one of SyncErrorNoHubAnswered, SyncErrorReplyUnreadable, SyncErrorApplyFailed, SyncErrorStateNotSaved or SyncErrorOther." ;
+    ] ;
+    sh:property [
+        sh:path vault:catchUpErrorMessage ; sh:group vshape:SyncGroupCatchUp ; sh:order 25 ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[^/\\\\=@\\n\\r]{1,160}$" ;
+        sh:message "catchUpErrorMessage is 1 to 160 characters with no slash, backslash, equals sign, at sign or line break (no paths, web addresses or secrets)." ;
+    ] ;
+    sh:property [
+        sh:path vault:behindHubCount ; sh:group vshape:SyncGroupCatchUp ; sh:order 26 ;
+        sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "behindHubCount is one non-negative integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:pendingChangeCount ; sh:group vshape:SyncGroupCatchUp ; sh:order 27 ;
+        sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "pendingChangeCount is one non-negative integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:noteCount ; sh:group vshape:SyncGroupLocal ; sh:order 31 ;
+        sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "noteCount is one non-negative integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:fileCount ; sh:group vshape:SyncGroupLocal ; sh:order 32 ;
+        sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "fileCount is one non-negative integer." ;
+    ] ;
+    sh:property [ sh:path vault:storedCount ; sh:maxCount 0 ; sh:message "storedCount belongs to a HubSyncStatus, not to an agent." ] ;
+    sh:property [ sh:path vault:liveCount ; sh:maxCount 0 ; sh:message "liveCount belongs to a HubSyncStatus, not to an agent." ] ;
+    sh:property [ sh:path vault:tombstoneCount ; sh:maxCount 0 ; sh:message "tombstoneCount belongs to a HubSyncStatus, not to an agent." ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "While catching up, catchUpDone and catchUpTotal are both present." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:catchUpState vault:CatchUpRunning .
+                FILTER NOT EXISTS { $this vault:catchUpDone ?d . $this vault:catchUpTotal ?t }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "catchUpDone and catchUpTotal are present only while catching up." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:catchUpState ?s .
+                FILTER (?s != vault:CatchUpRunning)
+                { $this vault:catchUpDone ?x } UNION { $this vault:catchUpTotal ?x }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "catchUpDone is never more than catchUpTotal." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:catchUpDone ?d ; vault:catchUpTotal ?t .
+                FILTER (?d > ?t)
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "A catch-up error has a catchUpErrorReason, and no other state has one." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:catchUpState ?s .
+                OPTIONAL { $this vault:catchUpErrorReason ?m }
+                FILTER ((?s = vault:CatchUpError && !BOUND(?m)) || (?s != vault:CatchUpError && BOUND(?m)))
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "catchUpErrorMessage is a detail of a catch-up error and needs the error state." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:catchUpErrorMessage ?m .
+                FILTER NOT EXISTS { $this vault:catchUpState vault:CatchUpError }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "noteCount is never more than fileCount: notes are files." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:noteCount ?n ; vault:fileCount ?f .
+                FILTER (?n > ?f)
+            }""" ;
+    ] .
+
+# ---- Hub: what the box hub stores -------------------------------------------
+
+vshape:HubSyncStatusShape a sh:NodeShape ;
+    sh:targetClass vault:HubSyncStatus ;
+    sh:property [
+        sh:path vault:snapshotOf ;
+        sh:pattern "-hub$" ;
+        sh:message "A hub sync status is snapshotOf a hub IRI (vid:<name>-hub)." ;
+    ] ;
+    sh:property [
+        sh:path vault:storedCount ; sh:group vshape:SyncGroupHub ; sh:order 41 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "A hub sync status has exactly one storedCount, a non-negative integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:liveCount ; sh:group vshape:SyncGroupHub ; sh:order 42 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "A hub sync status has exactly one liveCount, a non-negative integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:tombstoneCount ; sh:group vshape:SyncGroupHub ; sh:order 43 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "A hub sync status has exactly one tombstoneCount, a non-negative integer." ;
+    ] ;
+    sh:property [ sh:path vault:lastPublishAt ; sh:maxCount 0 ; sh:message "lastPublishAt belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:catchUpState ; sh:maxCount 0 ; sh:message "catchUpState belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:catchUpDone ; sh:maxCount 0 ; sh:message "catchUpDone belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:catchUpTotal ; sh:maxCount 0 ; sh:message "catchUpTotal belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:catchUpErrorReason ; sh:maxCount 0 ; sh:message "catchUpErrorReason belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:catchUpErrorMessage ; sh:maxCount 0 ; sh:message "catchUpErrorMessage belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:pendingChangeCount ; sh:maxCount 0 ; sh:message "pendingChangeCount belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:behindHubCount ; sh:maxCount 0 ; sh:message "behindHubCount belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:noteCount ; sh:maxCount 0 ; sh:message "noteCount belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:property [ sh:path vault:fileCount ; sh:maxCount 0 ; sh:message "fileCount belongs to an AgentSyncStatus, not to a hub." ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "A hub stores live notes plus remembered deletions: storedCount = liveCount + tombstoneCount." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:storedCount ?s ; vault:liveCount ?l ; vault:tombstoneCount ?t .
+                FILTER (?s != ?l + ?t)
+            }""" ;
+    ] .
+
+# ---- Topology cross-checks --------------------------------------------------
+# These need instances/sync.ttl in the data graph. In a caps document alone the IRIs are untyped and
+# nothing here fires, so a consumer that has no topology loses only these checks.
+
+vshape:SyncStatusTopologyShape a sh:NodeShape ;
+    sh:targetClass vault:SyncStatus ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "An AgentSyncStatus must observe a vault-events agent, not the hub." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this a vault:AgentSyncStatus ; vault:snapshotOf ?x .
+                ?x a vault:VaultEventsHub .
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "A HubSyncStatus must observe the hub, not an agent." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this a vault:HubSyncStatus ; vault:snapshotOf ?x .
+                ?x a vault:VaultEventsAgent .
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-status> ;
+        sh:message "publishedOn is the device the observed agent or hub runs on." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:snapshotOf ?x ; vault:publishedOn ?p .
+                ?x vault:hostedOn ?h .
+                FILTER (?h != ?p)
+            }""" ;
+    ] .
