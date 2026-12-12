@@ -15,18 +15,22 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
@@ -77,6 +81,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.vaulthome.app.ask.AskBadge
+import com.vaulthome.app.ask.AskTurn
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vaulthome.app.VaultHomeApp
@@ -94,9 +99,10 @@ val TagPalette = listOf(Color(0xFF4A90E2), Color(0xFFF2A93B), Color(0xFF5CC489),
  * Tapping a result calls [onOpen] and closes the overlay; back, tapping outside or hiding the IME closes it.
  *
  * When Ask is enabled in Settings, a compact Search ↔ Ask switch sits in the top bar left of Settings (mode persisted in AskSettings).
- * In Ask mode the same field takes a question (IME Send); the answer replaces [content] with a markdown panel
- * rendered by [RenderedNote] until it is dismissed (×, back, clear) or the mode goes back to Search. Opening a source
- * only hides it (in-memory cache in [AskViewModel]); back from that note shows the same answer again.
+ * In Ask mode the prompt sits at the bottom (multi-turn chat layout) and keeps the current Ask styling
+ * (provider badge, RenderedNote answers, sources, model choice). Search keeps its input at the top.
+ * History is the same list for both modes and is opened from the icon next to the active field.
+ * Opening a source only hides the thread (in-memory cache in [AskViewModel]); back from that note shows it again.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -105,6 +111,8 @@ fun SearchScaffold(
     onOpen: (String) -> Unit,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     topBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    /** True when this frame is showing a file the user just opened (graph page, notification). */
+    viewingOpenedFile: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val home by viewModel.home.collectAsStateWithLifecycle()
@@ -123,29 +131,37 @@ fun SearchScaffold(
     var barBottom by remember { mutableIntStateOf(0) }
     val historyStore = remember { (ctx.applicationContext as VaultHomeApp).graph.queryHistory }
     val history by historyStore.state.collectAsStateWithLifecycle()
+    val sessionStore = remember { (ctx.applicationContext as VaultHomeApp).graph.askSessions }
+    val sessionDoc by sessionStore.state.collectAsStateWithLifecycle()
+    val historyItems = remember(history, sessionDoc) {
+        com.vaulthome.app.search.HistoryItems.merge(history, sessionDoc.sessions, sessionDoc.activeId)
+    }
     val close = { open = false; picker = false; showHistory = false; focusManager.clearFocus(force = true) }
     val recordSearch = { q: String ->
         if (SearchFilter.shouldSearch(q)) historyStore.record(q, QueryMode.Search)
     }
-    val replay = { entry: HistoryEntry ->
+    val replay = { item: com.vaulthome.app.search.HistoryItem ->
         showHistory = false
-        if (entry.mode == QueryMode.Ask) {
-            if (!askMode) askVm.modeChanged()
-            askStore.update { it.copy(askMode = true) }
-            askVm.replay(entry.text)
-            focusManager.clearFocus(force = true)
-        } else {
-            if (askMode) askVm.modeChanged()
-            askStore.update { it.copy(askMode = false) }
-            viewModel.onQueryChange(entry.text)
-            recordSearch(entry.text)
-            open = true
+        when (item) {
+            is com.vaulthome.app.search.HistoryItem.Session -> {
+                if (!askMode) askVm.modeChanged()
+                askStore.update { it.copy(askMode = true) }
+                askVm.openSession(item.session.id)
+                focusManager.clearFocus(force = true)
+            }
+            is com.vaulthome.app.search.HistoryItem.Search -> {
+                if (askMode) askVm.modeChanged()
+                askStore.update { it.copy(askMode = false) }
+                viewModel.onQueryChange(item.entry.text)
+                recordSearch(item.entry.text)
+                open = true
+            }
         }
     }
     BackHandler(enabled = open) { if (picker) picker = false else close() }
     BackHandler(enabled = showHistory && !open) { showHistory = false }
     // Back over an Ask answer (or a running ask) returns to the note underneath.
-    BackHandler(enabled = !open && !showHistory && askMode && (showAnswer || askBusy)) { askVm.dismissAnswer() }
+    BackHandler(enabled = !open && !showHistory && SearchAskLayout.showsAskThread(askMode, showAnswer || askBusy, viewingOpenedFile)) { askVm.dismissAnswer() }
     val ime = WindowInsets.isImeVisible
     var imeSeen by remember { mutableStateOf(false) }
     LaunchedEffect(ime, open) {
@@ -156,11 +172,60 @@ fun SearchScaffold(
     LaunchedEffect(askMode) { if (askMode) { open = false; picker = false } }
     val submitAsk = { if (!askBusy && ask.question.isNotBlank()) { askVm.ask(); focusManager.clearFocus(force = true) } }
     val submitSearch = { recordSearch(home.query); close() }
-    Box(Modifier.fillMaxSize().systemBarsPadding()) {
+    val toggleHistory = {
+        showHistory = !showHistory
+        if (showHistory) { open = false; picker = false; focusManager.clearFocus(force = true) }
+    }
+    val fieldAtBottom = SearchAskLayout.fieldSlot(askMode) == QueryFieldSlot.Bottom
+    val queryColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = Color(0xFFB0B0B0), unfocusedBorderColor = Color(0xFF8A8A8A),
+        focusedTextColor = Color(0xFFE6E6E6), unfocusedTextColor = Color(0xFFE6E6E6),
+        cursorColor = Color(0xFFE6E6E6),
+        focusedPlaceholderColor = Color(0xFF8A8A8A), unfocusedPlaceholderColor = Color(0xFF8A8A8A),
+        focusedTrailingIconColor = Color(0xFF8A8A8A), unfocusedTrailingIconColor = Color(0xFF8A8A8A),
+    )
+    val queryRow: @Composable (includeActions: Boolean) -> Unit = { includeActions ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.onGloballyPositioned { barBottom = (it.positionInParent().y + it.size.height).toInt() },
+        ) {
+            IconButton(onClick = toggleHistory, modifier = Modifier.size(36.dp)) {
+                Icon(HistoryIcon, contentDescription = "Search and Ask history", tint = Color(0xFFB0B0B0), modifier = Modifier.size(22.dp))
+            }
+            OutlinedTextField(
+                value = if (askMode) ask.question else home.query,
+                onValueChange = if (askMode) askVm::onQuestionChange else viewModel::onQueryChange,
+                modifier = Modifier.weight(1f)
+                    .onFocusChanged { if (it.isFocused && !askMode) open = true }
+                    .semantics { contentDescription = if (askMode) "Ask prompt" else "Search the vault" },
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+                placeholder = { Text(if (askMode) "Ask a question…" else "Search the vault") },
+                keyboardOptions = KeyboardOptions(imeAction = if (askMode) ImeAction.Send else ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submitSearch() }, onSend = { submitAsk() }),
+                colors = queryColors,
+                trailingIcon = {
+                    if (askMode) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (askBusy) {
+                                IconButton(onClick = askVm::cancel) { Icon(Icons.Filled.Close, contentDescription = "Cancel ask") }
+                            } else if (ask.question.isNotEmpty()) {
+                                IconButton(onClick = { askVm.onQuestionChange("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear question") }
+                            }
+                        }
+                    } else if (home.query.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.onQueryChange("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
+                    }
+                },
+            )
+            if (includeActions) actions()
+        }
+    }
+    Box(Modifier.fillMaxSize().systemBarsPadding().then(if (fieldAtBottom) Modifier.imePadding() else Modifier)) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Top bar: [remote/local] [Search ◯ Ask] [Settings] — the compact switch sits left of Settings so the
-            // markdown panel keeps the vertical space.
-            if (topBar != null || askSettings.askEnabled) {
+            // Top bar: [remote/local] [Search ◯ Ask] [Settings]. In Ask mode the reindex action moves here
+            // so the prompt can sit at the bottom.
+            if (topBar != null || askSettings.askEnabled || fieldAtBottom) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     if (askSettings.askEnabled) {
                         CompactAskSwitch(askMode = askMode, target = askSettings.target) { mode ->
@@ -169,64 +234,41 @@ fun SearchScaffold(
                             askStore.update { it.copy(askMode = mode) }
                         }
                     }
+                    if (fieldAtBottom) {
+                        val canReset = ask.turns.isNotEmpty() || ask.question.isNotEmpty() || askBusy
+                        IconButton(onClick = askVm::newChat, enabled = canReset, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Filled.Add, contentDescription = "New session", tint = Color(0xFFB0B0B0))
+                        }
+                        actions()
+                    }
                     if (topBar != null) topBar()
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.onGloballyPositioned { barBottom = (it.positionInParent().y + it.size.height).toInt() }) {
-            IconButton(
-                onClick = { showHistory = !showHistory; if (showHistory) { open = false; picker = false; focusManager.clearFocus(force = true) } },
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(HistoryIcon, contentDescription = "Search and Ask history", tint = Color(0xFFB0B0B0), modifier = Modifier.size(22.dp))
-            }
-            OutlinedTextField(
-                value = if (askMode) ask.question else home.query,
-                onValueChange = if (askMode) askVm::onQuestionChange else viewModel::onQueryChange,
-                modifier = Modifier.weight(1f)
-                    .onFocusChanged { if (it.isFocused && !askMode) open = true },
-                singleLine = true,
-                shape = RoundedCornerShape(28.dp),
-                placeholder = { Text(if (askMode) "Ask a question…" else "Search the vault") },
-                keyboardOptions = KeyboardOptions(imeAction = if (askMode) ImeAction.Send else ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submitSearch() }, onSend = { submitAsk() }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFFB0B0B0), unfocusedBorderColor = Color(0xFF8A8A8A),
-                    focusedTextColor = Color(0xFFE6E6E6), unfocusedTextColor = Color(0xFFE6E6E6),
-                    cursorColor = Color(0xFFE6E6E6),
-                    focusedPlaceholderColor = Color(0xFF8A8A8A), unfocusedPlaceholderColor = Color(0xFF8A8A8A),
-                    focusedTrailingIconColor = Color(0xFF8A8A8A), unfocusedTrailingIconColor = Color(0xFF8A8A8A),
-                ),
-                trailingIcon = {
-                    if (askMode) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (askBusy) {
-                                IconButton(onClick = askVm::cancel) { Icon(Icons.Filled.Close, contentDescription = "Cancel ask") }
-                            } else if (ask.question.isNotEmpty()) {
-                                IconButton(onClick = askVm::clear) { Icon(Icons.Filled.Close, contentDescription = "Clear question") }
-                            }
-                        }
-                    } else if (home.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
-                    }
-                },
-            )
-            actions()
-            }
+            if (!fieldAtBottom) queryRow(true)
             if (askMode && askBusy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(AskMarkdown.phaseText(ask.phase!!), color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall)
+                ask.phase?.let { Text(AskMarkdown.phaseText(it), color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall) }
             }
-            val outcome = ask.outcome
-            if (showAnswer && outcome != null) {
-                AskAnswerPanel(
-                    question = ask.asked,
-                    outcome = outcome,
-                    onDismiss = askVm::dismissAnswer,
+            val showThread = SearchAskLayout.showsAskThread(askMode, showAnswer || askBusy, viewingOpenedFile)
+            if (showThread) {
+                AskConversation(
+                    turns = ask.turns,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     onOpen = { path -> askVm.openSource(path); onOpen(path) },
                 )
+            } else if (fieldAtBottom) {
+                Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!viewingOpenedFile && ask.turns.any { it.outcome != null }) {
+                        androidx.compose.material3.TextButton(onClick = askVm::modeChanged) {
+                            Text("Show conversation", color = Color(0xFF9BC4F0))
+                        }
+                    }
+                    content()
+                }
             } else {
                 content()
             }
+            if (fieldAtBottom) queryRow(false)
         }
         if (open) {
             val top = with(LocalDensity.current) { barBottom + 16.dp.roundToPx() + 4.dp.roundToPx() }
@@ -295,36 +337,63 @@ fun SearchScaffold(
             }
         }
         if (showHistory && !open) {
-            val top = with(LocalDensity.current) { barBottom + 16.dp.roundToPx() + 4.dp.roundToPx() }
+            val top = if (fieldAtBottom) 0 else with(LocalDensity.current) { barBottom + 16.dp.roundToPx() + 4.dp.roundToPx() }
+            val historyMod = if (fieldAtBottom) Modifier.fillMaxSize() else Modifier.fillMaxSize().offset { IntOffset(0, top) }
             Box(
-                Modifier.fillMaxSize().offset { IntOffset(0, top) }.background(Color(0x99000000))
+                historyMod.background(Color(0x99000000))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showHistory = false },
             )
             Column(
-                Modifier.offset { IntOffset(0, top) }.padding(horizontal = 16.dp).fillMaxWidth()
+                Modifier.then(if (fieldAtBottom) Modifier.align(Alignment.BottomStart).padding(bottom = 72.dp) else Modifier.offset { IntOffset(0, top) })
+                    .padding(horizontal = 16.dp).fillMaxWidth()
                     .heightIn(max = 480.dp)
                     .background(Color(0xFF1A1A1A), RoundedCornerShape(12.dp)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("History", color = Color(0xFFE6E6E6), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    if (history.isNotEmpty()) {
-                        androidx.compose.material3.TextButton(onClick = { historyStore.clear() }) {
+                    if (historyItems.isNotEmpty()) {
+                        androidx.compose.material3.TextButton(onClick = { historyStore.clear(); askVm.clearSessions() }) {
                             Text("Clear", color = Color(0xFF8A8A8A))
                         }
                     }
                 }
-                if (history.isEmpty()) {
+                if (historyItems.isEmpty()) {
                     Text("No search or Ask history yet.", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.bodySmall)
                 } else {
+                    val now = System.currentTimeMillis()
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(history, key = { "${it.mode}:${it.atMs}:${it.text}" }) { entry ->
-                            Column(
+                        items(historyItems, key = { it.key }) { item ->
+                            Row(
                                 Modifier.fillMaxWidth().background(Color(0xFF242424), RoundedCornerShape(8.dp))
-                                    .clickable { replay(entry) }.padding(10.dp),
+                                    .clickable { replay(item) }.padding(10.dp)
+                                    .testTag("history:" + item.key),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text(if (entry.mode == QueryMode.Ask) "Ask" else "Search", color = Color(0xFF9BC4F0), style = MaterialTheme.typography.labelSmall)
-                                Text(entry.text, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                when (item) {
+                                    is com.vaulthome.app.search.HistoryItem.Session -> {
+                                        Icon(ChatBubbleIcon, contentDescription = "Session", tint = Color(0xFF9BC4F0), modifier = Modifier.size(20.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                if (item.active) "Session · current" else "Session",
+                                                color = Color(0xFF9BC4F0), style = MaterialTheme.typography.labelSmall,
+                                            )
+                                            Text(item.session.title, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                com.vaulthome.app.search.HistoryItems.sessionSubtitle(item.session, now),
+                                                color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                    is com.vaulthome.app.search.HistoryItem.Search -> {
+                                        Icon(Icons.Filled.Search, contentDescription = "Search", tint = Color(0xFF8A8A8A), modifier = Modifier.size(20.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Search", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall)
+                                            Text(item.entry.text, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -333,6 +402,19 @@ fun SearchScaffold(
         }
     }
 }
+
+/** Chat-bubble icon for Ask sessions in history (inlined; no material-icons-extended). */
+private val ChatBubbleIcon: ImageVector = ImageVector.Builder(
+    name = "ChatBubble", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(20f, 2f); horizontalLineTo(4f)
+        curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+        verticalLineToRelative(18f); lineToRelative(4f, -4f); horizontalLineToRelative(14f)
+        curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f); verticalLineTo(4f)
+        curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f); close()
+    }
+}.build()
 
 /** Material History icon, inlined so we don't pull in material-icons-extended. */
 private val HistoryIcon: ImageVector = ImageVector.Builder(
@@ -462,38 +544,70 @@ private fun CompactAskSwitch(askMode: Boolean, target: AskTarget, onMode: (Boole
     }
 }
 
-/** Ask answer in the same markdown panel as notes; source wikilinks open notes in-app. */
+/**
+ * The Ask conversation: each turn keeps the current Ask styling (Remote/Local badge, source label,
+ * RenderedNote body with sources, X4 send). The list grows upward; the prompt sits below.
+ */
 @Composable
-private fun ColumnScope.AskAnswerPanel(question: String, outcome: AskOutcome, onDismiss: () -> Unit, onOpen: (String) -> Unit) {
+internal fun AskConversation(
+    turns: List<AskTurn>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val done = turns.filter { it.outcome != null }
+    val listState = rememberLazyListState()
+    LaunchedEffect(done.size) {
+        val last = done.lastIndex
+        if (last >= 0) listState.animateScrollToItem(last)
+    }
+    if (done.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("Ask a question about the vault.", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+    LazyColumn(
+        state = listState,
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp),
+    ) {
+        items(done, key = { "${it.question}:${it.outcome!!.hashCode()}" }) { turn ->
+            AskAnswerCard(question = turn.question, outcome = turn.outcome!!, onOpen = onOpen)
+        }
+    }
+}
+
+/** One Ask turn in the thread; same markdown panel as before, height wrapping the answer. */
+@Composable
+internal fun AskAnswerCard(question: String, outcome: AskOutcome, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val markdown = remember(question, outcome) { AskMarkdown.format(question, outcome) }
     val remote = outcome is AskOutcome.Nitro
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            if (remote) "Remote" else "Local",
-            color = if (remote) RemoteInk else LocalInk, style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.background(Color(0xFF1A1A1A), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            AskMarkdown.sourceLabel(outcome), color = SwitchInk, style = MaterialTheme.typography.titleSmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-        )
-        // Sends exactly the markdown rendered below (header line, answer body, sources).
-        X4SendButton(onSend = { it.sendAnswer(markdown) }, modifier = Modifier.size(32.dp))
-        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Filled.Close, contentDescription = "Close answer", tint = Color(0xFFB0B0B0), modifier = Modifier.size(20.dp))
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (remote) "Remote" else "Local",
+                color = if (remote) RemoteInk else LocalInk, style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.background(Color(0xFF1A1A1A), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                AskMarkdown.sourceLabel(outcome), color = SwitchInk, style = MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            // Sends exactly the markdown rendered below (header line, answer body, sources).
+            X4SendButton(onSend = { it.sendAnswer(markdown) }, modifier = Modifier.size(32.dp))
         }
-    }
-    Box(
-        Modifier.weight(1f).fillMaxWidth().background(Color(0xFF101010))
-            .verticalScroll(rememberScrollState()).padding(12.dp),
-    ) {
-        RenderedNote(
-            markdown = markdown,
-            onLink = { uri -> VaultLinkOpener.onLink(context, scope, uri, onOpenNote = onOpen) },
-            onWikiLink = { target -> VaultLinkOpener.onWikiLink(context, scope, target, onOpenNote = onOpen) },
-        )
+        Box(
+            Modifier.fillMaxWidth().background(Color(0xFF101010)).padding(12.dp),
+        ) {
+            RenderedNote(
+                markdown = markdown,
+                onLink = { uri -> VaultLinkOpener.onLink(context, scope, uri, onOpenNote = onOpen) },
+                onWikiLink = { target -> VaultLinkOpener.onWikiLink(context, scope, target, onOpenNote = onOpen) },
+            )
+        }
     }
 }

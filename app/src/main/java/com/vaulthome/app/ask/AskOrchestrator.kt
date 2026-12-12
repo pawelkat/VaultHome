@@ -96,7 +96,7 @@ class AskOrchestrator(
         return ProviderRouting.route(all, s.pinnedProviderId, s.skills) { ProviderAvailability.of(it, s.skills, sources) }
     }
 
-    suspend fun ask(question: String, onPhase: (AskPhase) -> Unit = {}): AskOutcome = coroutineScope {
+    suspend fun ask(question: String, prior: List<ChatMessage> = emptyList(), onPhase: (AskPhase) -> Unit = {}): AskOutcome = coroutineScope {
         val q = question.trim()
         require(q.isNotEmpty()) { "Empty question" }
         val config = settings()
@@ -119,7 +119,7 @@ class AskOrchestrator(
                     onPhase(AskPhase.AskingNitro)
                     try {
                         val (options, sizing) = ProviderRouting.options(p, config.skills)
-                        val reply = nitro.chat(url, NitroPrompt.messages(q), options)
+                        val reply = nitro.chat(url, NitroPrompt.messages(q, prior), options)
                         // The provider's answer cites its own sources; the on-device search was only a fallback.
                         hitsJob.cancel()
                         return@coroutineScope AskOutcome.Nitro(reply.content, reply.model, emptyList(), null, host = p.hostLabel, sizingNote = sizing)
@@ -251,5 +251,6 @@ class AskOrchestrator(
  * so Qwen answered from whatever old Daily notes matched), so none are sent. Local hits stay citations only.
  */
 object NitroPrompt {
-    fun messages(question: String): List<ChatMessage> = listOf(ChatMessage("user", question))
+    fun messages(question: String, prior: List<ChatMessage> = emptyList()): List<ChatMessage> =
+        prior + ChatMessage("user", question)
 }
