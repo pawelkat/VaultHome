@@ -250,7 +250,7 @@ class ProvidersTest {
         assertEquals(listOf("towerx-qwen", "towerx-gemma"), live.map { it.id })
         assertEquals(CapsSource.Zenoh, live[0].capsSource)
         assertFalse(live[0].capsStale)
-        assertTrue(asked.all { it == "vault/caps/towerx" })
+        assertEquals(listOf("vault/caps/towerx", "vault/caps/towerx-hub"), asked.distinct())
         ProviderMonitor.onToken("vault/presence/towerx", false)
         assertEquals(false, ProviderMonitor.alive("towerx"))
         val stale = ProviderMonitor.state.value.manifests["towerx"]!!
@@ -344,7 +344,7 @@ class ProvidersTest {
         assertEquals("12s ago", CapsAge.label(0, 12_000))
         assertEquals("2h ago", CapsAge.label(0, 2 * 3_600_000L))
         assertEquals("caps Zenoh · 12s ago", CapsAge.line(CapsSource.Zenoh, 0, false, 12_000))
-        assertEquals("caps Zenoh (stale, 2h ago)", CapsAge.line(CapsSource.Zenoh, 0, true, 2 * 3_600_000L))
+        assertEquals("caps cached Zenoh (stale, 2h ago)", CapsAge.line(CapsSource.Zenoh, 0, true, 2 * 3_600_000L))
         assertEquals("caps devices.json", CapsAge.line(CapsSource.Registry, null, false, 0))
         assertEquals(16384, CapsFromProbe.nCtxFromProps("""{"default_generation_settings":{"n_ctx":16384}}"""))
         assertNull(CapsFromProbe.nCtxFromProps("""{"default_generation_settings":{}}"""))

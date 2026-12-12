@@ -10,6 +10,7 @@ const val VAULT_ID_NS = "https://pawelkat.github.io/vault-ontology/id/"
 private const val RDFS = "http://www.w3.org/2000/01/rdf-schema#"
 private const val XSD = "http://www.w3.org/2001/XMLSchema#"
 private const val RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+private const val SKOS = "http://www.w3.org/2004/02/skos/core#"
 
 /** One ontology term (class, property or individual) with the annotations the caps view needs. */
 data class OntologyTerm(
@@ -19,6 +20,8 @@ data class OntologyTerm(
     /** rdfs:range IRI, e.g. xsd:dateTime. */
     val range: String?,
     val superClasses: List<String>,
+    /** vault:displayUnit, printed after a number ("340 notes"). */
+    val unit: String? = null,
 )
 
 /**
@@ -69,7 +72,14 @@ class OntologyTerms(
         fun parse(vararg turtle: String): OntologyTerms = fromDocuments(turtle.map { Turtle.parse(it) })
 
         fun fromDocuments(docs: List<TurtleDocument>): OntologyTerms {
-            class Acc(var label: String? = null, var comment: String? = null, var range: String? = null, val supers: MutableList<String> = mutableListOf())
+            class Acc(
+                var label: String? = null,
+                var prefLabel: String? = null,
+                var comment: String? = null,
+                var range: String? = null,
+                var unit: String? = null,
+                val supers: MutableList<String> = mutableListOf(),
+            )
             val acc = LinkedHashMap<String, Acc>()
             val fields = LinkedHashMap<String, String>()
             val values = LinkedHashMap<String, String>()
@@ -79,6 +89,8 @@ class OntologyTerms(
                     val p = t.predicate.resolvedIri ?: continue
                     when (p) {
                         RDFS + "label" -> { val a = acc.getOrPut(s) { Acc() }; if (a.label == null) a.label = literalText(t.obj.display) }
+                        SKOS + "prefLabel" -> { val a = acc.getOrPut(s) { Acc() }; if (a.prefLabel == null) a.prefLabel = literalText(t.obj.display) }
+                        VAULT_NS + "displayUnit" -> { val a = acc.getOrPut(s) { Acc() }; if (a.unit == null) a.unit = literalText(t.obj.display) }
                         RDFS + "comment" -> { val a = acc.getOrPut(s) { Acc() }; if (a.comment == null) a.comment = literalText(t.obj.display) }
                         RDFS + "range" -> t.obj.resolvedIri?.let { r -> val a = acc.getOrPut(s) { Acc() }; if (a.range == null) a.range = r }
                         RDFS + "subClassOf" -> t.obj.resolvedIri?.let { acc.getOrPut(s) { Acc() }.supers += it }
@@ -87,7 +99,8 @@ class OntologyTerms(
                     }
                 }
             }
-            val terms = acc.mapValues { (iri, a) -> OntologyTerm(iri, a.label, a.comment, a.range, a.supers.toList()) }
+            // The caption is skos:prefLabel (written for end users), falling back to rdfs:label.
+            val terms = acc.mapValues { (iri, a) -> OntologyTerm(iri, a.prefLabel ?: a.label, a.comment, a.range, a.supers.toList(), a.unit) }
             return OntologyTerms(terms, fields, values)
         }
 

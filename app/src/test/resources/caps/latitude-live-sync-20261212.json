@@ -1,0 +1,60 @@
+{
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
+  "@graph": [
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/latitude-agent-sync",
+      "@type": "AgentSyncStatus",
+      "behindHubCount": 0,
+      "catchUpState": "CatchUpIdle",
+      "fileCount": 1126,
+      "label": "Vault sync on latitude",
+      "lastPublishAt": "2026-12-12T12:55:03Z",
+      "lastSyncAt": "2026-12-12T12:59:21Z",
+      "noteCount": 790,
+      "observedAt": "2026-12-12T13:02:29Z",
+      "pendingChangeCount": 0,
+      "publishedOn": "https://pawelkat.github.io/vault-ontology/id/latitude",
+      "snapshotOf": "https://pawelkat.github.io/vault-ontology/id/latitude-agent",
+      "syncProgram": "https://pawelkat.github.io/vault-ontology/id/latitude-vault-events-installed"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/latitude-software",
+      "@type": "SoftwareInventory",
+      "installedSoftware": [
+        "https://pawelkat.github.io/vault-ontology/id/latitude-vault-events-installed"
+      ],
+      "label": "Installed software on latitude",
+      "observedAt": "2026-12-12T13:02:29Z",
+      "publishedOn": "https://pawelkat.github.io/vault-ontology/id/latitude",
+      "snapshotOf": "https://pawelkat.github.io/vault-ontology/id/latitude"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/latitude-vault-events-installed",
+      "@type": "InstalledSoftware",
+      "installedOn": "https://pawelkat.github.io/vault-ontology/id/latitude",
+      "release": "https://pawelkat.github.io/vault-ontology/id/release-vault-events-8887580",
+      "running": true,
+      "software": "https://pawelkat.github.io/vault-ontology/id/vault-events",
+      "startedAt": "2026-12-12T12:54:17Z"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/latitude-zenoh",
+      "@type": "ZenohSession",
+      "connectEndpoints": [
+        "tcp/n910c.tailf52603.ts.net:7447",
+        "tcp/nitro5.tailf52603.ts.net:7447"
+      ],
+      "hostedOn": {
+        "@id": "https://pawelkat.github.io/vault-ontology/id/latitude",
+        "@type": "Device",
+        "deviceId": "latitude"
+      },
+      "linkedRouters": [
+        "f1baa42f57ab88ff29d8eb5c90fb0819"
+      ],
+      "listenEndpoints": [],
+      "zenohRole": "client"
+    }
+  ],
+  "schemaVersion": 2
+}

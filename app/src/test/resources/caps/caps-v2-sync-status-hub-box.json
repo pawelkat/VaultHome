@@ -1,0 +1,20 @@
+{
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
+  "schemaVersion": 2,
+  "@graph": [
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/box-hub-sync",
+      "@type": "HubSyncStatus",
+      "label": "Vault storage on the box hub",
+      "comment": "Illustrative example values, not a live reading. The three counts are the example Pawel gave for index --summary. Published by the hub itself on its own caps key vault/caps/box-hub; the box agent does not ask the hub.",
+      "snapshotOf": "https://pawelkat.github.io/vault-ontology/id/box-hub",
+      "publishedOn": "https://pawelkat.github.io/vault-ontology/id/box",
+      "syncProgram": "https://pawelkat.github.io/vault-ontology/id/box-vault-events-installed",
+      "observedAt": "2026-12-12T13:05:10+01:00",
+      "lastSyncAt": "2026-12-12T13:04:52+01:00",
+      "storedCount": 1327,
+      "liveCount": 1169,
+      "tombstoneCount": 158
+    }
+  ]
+}

@@ -12,13 +12,15 @@ import java.net.URL
  */
 enum class CapsSource(val label: String) {
     Zenoh("Zenoh"),
+    /** This phone's own document, read in-process from its sync engine. */
+    Local("this phone"),
     HttpCaps("HTTP /caps"),
     HealthProps("HTTP /health+/props"),
     Registry("devices.json"),
     ;
 
     /** True when this came from a live advertisement (Zenoh `vault/caps` or HTTP /caps), including a cached copy. */
-    val isAdvertised: Boolean get() = this == Zenoh || this == HttpCaps
+    val isAdvertised: Boolean get() = this == Zenoh || this == HttpCaps || this == Local
 }
 
 /** Persisted last-known caps document for one device, including the exact raw payload as received. */
@@ -80,7 +82,8 @@ object CapsJson {
 
     /** Source line for the sheet, e.g. live Zenoh plus the reply key, or synthesized from /health+/props. */
     fun sourceLabel(ev: CapsEvidence): String = when (ev.source) {
-        CapsSource.Zenoh -> "live Zenoh" + (ev.zenohKey?.let { " key $it" } ?: "")
+        CapsSource.Zenoh -> (if (ev.stale) "cached Zenoh" else "live Zenoh") + (ev.zenohKey?.let { " key $it" } ?: "")
+        CapsSource.Local -> if (ev.stale) "this phone (last copy)" else "this phone (live)"
         CapsSource.HttpCaps -> "HTTP /caps"
         CapsSource.HealthProps -> "synthesized from /health+/props"
         CapsSource.Registry -> "devices.json"
@@ -191,7 +194,7 @@ object CapsAge {
     fun line(source: CapsSource, atMs: Long?, stale: Boolean, nowMs: Long): String {
         val age = atMs?.let { label(it, nowMs) }
         return buildString {
-            append("caps ${source.label}")
+            append(if (source == CapsSource.Zenoh && stale) "caps cached Zenoh" else "caps ${source.label}")
             when {
                 stale && age != null -> append(" (stale, $age)")
                 stale -> append(" (stale)")

@@ -32,6 +32,9 @@ data class LinkConfig(
     }
 }
 
+/** Replies arrived but none could be decoded (catch-up reason SyncErrorReplyUnreadable). */
+class ReplyUnreadableException(message: String) : java.io.IOException(message)
+
 /** One Zenoh query reply: [key] is the sample keyexpr, [payload] the UTF-8 body. */
 data class QueryReply(val key: String, val payload: String)
 
@@ -118,4 +121,10 @@ interface EventLink : AutoCloseable {
      * fakes override when they need to observe it).
      */
     fun publishAck(sha256: String, ack: TransferAck) {}
+
+    /**
+     * Answer queries on [keyExpr] (e.g. vault/caps/<device>) with [answer]'s UTF-8 text, built per query on a
+     * transport thread; a null answer sends no reply. Returns null when unsupported.
+     */
+    fun serveQueryable(keyExpr: String, answer: () -> String?): AutoCloseable? = null
 }

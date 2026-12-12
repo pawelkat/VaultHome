@@ -182,6 +182,8 @@ class EventSyncService : Service() {
             // Worker snapshot puts (Idle/Busy) and terminal doorbell callbacks for this app's requests.
             watchKeys = listOf(com.vaulthome.app.ask.WorkerSnapshot.WILDCARD, com.vaulthome.app.ask.Doorbell.CALLBACK_KEY),
             onKeySample = { key, payload -> com.vaulthome.app.ask.LlamaSwitchMonitor.onSample(key, payload) },
+            // vault/caps/<device>: AgentSyncStatus plus a SoftwareInventory naming this build (vault-ontology #20).
+            capsBuild = BUILD,
         )
         engine = e
         com.vaulthome.app.towerx.TowerXMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
@@ -189,6 +191,7 @@ class EventSyncService : Service() {
         com.vaulthome.app.ask.ProviderMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.querier = { sel, payload, ms -> e.callAll(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.onSessionStarted()
+        com.vaulthome.app.ask.ProviderMonitor.selfCaps = { e.capsDocument() }
         com.vaulthome.app.ask.LlamaSwitchMonitor.putter = { key, payload -> e.put(key, payload) }
         com.vaulthome.app.ask.LlamaSwitchMonitor.querier = { sel, payload, ms -> e.callAll(sel, payload, ms) }
         com.vaulthome.app.ask.LlamaSwitchMonitor.onSessionStarted()
@@ -253,6 +256,7 @@ class EventSyncService : Service() {
         com.vaulthome.app.towerx.TowerXMonitor.onSessionClosed()
         com.vaulthome.app.ask.ProviderMonitor.caller = null
         com.vaulthome.app.ask.ProviderMonitor.querier = null
+        com.vaulthome.app.ask.ProviderMonitor.selfCaps = null
         com.vaulthome.app.ask.ProviderMonitor.onSessionClosed()
         com.vaulthome.app.ask.LlamaSwitchMonitor.putter = null
         com.vaulthome.app.ask.LlamaSwitchMonitor.querier = null

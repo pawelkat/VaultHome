@@ -3,6 +3,7 @@
 @prefix owl:   <http://www.w3.org/2002/07/owl#> .
 @prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix skos:  <http://www.w3.org/2004/02/skos/core#> .
 @prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
 
 # Vault operational ontology, slice 1: provider capabilities.
@@ -18,7 +19,7 @@
     dcterms:title "Vault operational ontology" ;
     owl:versionInfo "0.1.0" ;
     owl:imports <https://pawelkat.github.io/vault-ontology/esp32> ;
-    rdfs:comment "Typed concepts for devices, the providers they advertise, models, the vault-events sync topology, and the doorbell/worker protocol. Slice 1: provider capabilities. Slice 2: models, Zenoh routers, the vault-events hub and agents. Slice 3: doorbell workers, requests and callbacks (ontology/doorbell.ttl). Slice 4: ESP32 device kinds (ontology/esp32.ttl) and a per-unit InventoryItem class. Slice 5: a named program at a version (vault:SoftwareRelease) and a live observation of a worker (vault:WorkerSnapshot). A WorkerRuntime is a WorkerSnapshot. It is not a kind of software." .
+    rdfs:comment "Typed concepts for devices, the providers they advertise, models, the vault-events sync topology, and the doorbell/worker protocol. Slice 1: provider capabilities. Slice 2: models, Zenoh routers, the vault-events hub and agents. Slice 3: doorbell workers, requests and callbacks (ontology/doorbell.ttl). Slice 4: ESP32 device kinds (ontology/esp32.ttl) and a per-unit InventoryItem class. Slice 5: a named program at a version (vault:SoftwareRelease) and a live observation of a worker (vault:WorkerSnapshot). A WorkerRuntime is a WorkerSnapshot. It is not a kind of software. Slice 6: a coding-agent capability (vault:CodingAgentProvider) with a controlled tool surface and approval vocabulary, for the Strands coding agent project. Slice 7: how a device's vault sync is doing (vault:SyncStatus, a Snapshot published in caps v2) and which programs are installed on a device and running (vault:SoftwareInventory with one vault:InstalledSoftware per program)." .
 
 # ---- Annotation properties that drive JSON generation ----------------------
 
@@ -74,8 +75,14 @@ vault:EmbeddingIndexProvider a owl:Class ;
     vault:jsonValue "EmbeddingIndexProvider" ;
     rdfs:comment "An embedding search index only. It is not a chat backend." .
 
+vault:CodingAgentProvider a owl:Class ;
+    rdfs:subClassOf vault:Provider ;
+    rdfs:label "Coding agent provider" ;
+    vault:jsonValue "CodingAgentProvider" ;
+    rdfs:comment "An agent loop that calls tools to do coding work (files, shell, web, git, MCP) on a model it reaches through an LlmChatProvider. It is a capability description: what it can do, which model it uses, whether a human approves tool calls, whether sessions resume. Requests reach it through a doorbell Worker (handledByWorker), not through the chat endpoint. Slice 6; see the section at the end of this file." .
+
 [] a owl:AllDisjointClasses ;
-    owl:members ( vault:LlmChatProvider vault:EmbeddingIndexProvider ) .
+    owl:members ( vault:LlmChatProvider vault:EmbeddingIndexProvider vault:CodingAgentProvider ) .
 
 vault:Skill a owl:Class ;
     rdfs:label "Skill" ;
@@ -119,6 +126,11 @@ vault:SearchSkill a vault:Skill, owl:NamedIndividual ;
     rdfs:label "search" ; vault:jsonValue "SearchSkill" ;
     rdfs:comment "Embedding search only, no chat tools." .
 
+vault:CodingAgentSkill a vault:Skill, owl:NamedIndividual ;
+    rdfs:label "coding-agent" ; vault:jsonValue "CodingAgentSkill" ;
+    rdfs:comment "Take a coding task and carry it out with tools, over several model turns. The capability id is the label coding-agent; the wire value is CodingAgentSkill, like VaultSkill. Only a CodingAgentProvider advertises it. The tool surface is vault:providesToolKind on the provider, not vault:hasTool on this skill, because the tools are chosen per process and not by the skill." ;
+    vault:requiresService vault:LlamaServer .
+
 vault:vault_search a vault:Tool, owl:NamedIndividual ; rdfs:label "vault_search" ; vault:jsonValue "vault_search" .
 vault:code_search  a vault:Tool, owl:NamedIndividual ; rdfs:label "code_search"  ; vault:jsonValue "code_search" .
 vault:repo_overview a vault:Tool, owl:NamedIndividual ; rdfs:label "repo_overview" ; vault:jsonValue "repo_overview" .
@@ -128,6 +140,10 @@ vault:ChatProxy a vault:Transport, owl:NamedIndividual ;
     rdfs:label "chat proxy" ; vault:jsonValue "ChatProxy" ;
     rdfs:comment "OpenAI-style POST /v1/chat/completions through the host's chat proxy." .
 
+vault:Doorbell a vault:Transport, owl:NamedIndividual ;
+    rdfs:label "doorbell" ; vault:jsonValue "Doorbell" ;
+    rdfs:comment "Work is sent as a doorbell request to the Worker named by handledByWorker, on the existing doorbell key vault/request/<workerId> (the pattern is vault/request/<to>), or as a Vaultgram request note. There is no dedicated agent key and no endpoint URL." .
+
 vault:LocalIndex a vault:Transport, owl:NamedIndividual ;
     rdfs:label "local index" ; vault:jsonValue "LocalIndex" ;
     rdfs:comment "An index read in process or on the same host; there is no endpoint URL." .
@@ -136,6 +152,8 @@ vault:Tailnet a vault:Scope, owl:NamedIndividual ; rdfs:label "tailnet" ; vault:
 vault:Local   a vault:Scope, owl:NamedIndividual ; rdfs:label "local"   ; vault:jsonValue "Local" .
 
 vault:ReadOnly a vault:AccessMode, owl:NamedIndividual ; rdfs:label "read-only" ; vault:jsonValue "ReadOnly" .
+vault:ReadWrite a vault:AccessMode, owl:NamedIndividual ; rdfs:label "read-write" ; vault:jsonValue "ReadWrite" ;
+    rdfs:comment "The provider may change state outside itself: write files, run commands, call tools with side effects. Used by a CodingAgentProvider whose tool surface includes such a tool kind (see vault:hasSideEffects). Chat and embedding providers stay ReadOnly." .
 
 vault:LlamaServer a vault:Service, owl:NamedIndividual ;
     rdfs:label "llama-server" ; vault:jsonValue "LlamaServer" ;
@@ -631,3 +649,422 @@ vault:linkedRouter a owl:DatatypeProperty ;
     vault:jsonField "linkedRouters" ; vault:liveValue true ;
     vault:liveSource "session.info().routers_zid() when vault/caps/<device> is queried. Zenoh's Display form: lower-case hex with leading zeros dropped." ;
     rdfs:comment "Zenoh ID of a router this session is connected to right now. Repeated. Not a configured dial locator, and shorter than a pinned vault:zenohId when Display drops leading zeros. The JSON array is empty when none are linked." .
+
+# =============================================================================
+# Slice 6: coding agent (Qwen on TowerX behind a Strands agent loop)
+# Project note: Notes/Qwen-Coding-Agent-Strands-Caps-Project.md (Phase 2, first caps advertisement).
+# Framework facts: Strands Agents SDK / Strands Harness for Rust (crates strands and strands-harness 0.1.0):
+#   built-in tools shell, read, write, edit, web_fetch, web_search, programmatic_tool_caller, subagent;
+#   MCP clients; interventions (none by default; "ask", "smart", a policy); sessions by id;
+#   InvokeLimits (turns, token caps).
+#   https://strandsagents.com/docs/user-guide/harness/reference/configuration/
+#   https://strandsagents.com/docs/user-guide/harness/configure/interventions/
+#   https://strandsagents.com/docs/user-guide/sdk/agents/interventions/human-in-the-loop/
+#   https://strandsagents.com/docs/user-guide/harness/configure/sessions/
+#   https://strandsagents.com/docs/user-guide/sdk/agents/lifecycle-controls/
+# Design: the capability is a caps Provider (what it can do). The way a request reaches it is a
+# doorbell Worker with RunnerKind StrandsAgent (doorbell.ttl), linked by handledByWorker. The model
+# and its context are not repeated: usesChatProvider names the LlmChatProvider whose servesModel and
+# nCtx are the live values. Software versions are not on the provider: they are runsRelease on the
+# Worker's WorkerSnapshot, so the existing targetRelease check applies.
+# Publisher (Pawel, 2026-12-10 16:52 CET, via Coordek): vault-events publishes the agent's
+# CodingAgentProvider node and WorkerSnapshot on vault/caps/<device>, the one queryable on that
+# key. The agent binary hands its values to vault-events and declares no queryable of its own.
+# How the hand-off works is Koder's choice (see README "Coding agent capability").
+# Request key (same decision): agent jobs use the existing doorbell key vault/request/<to>.
+# There is no dedicated agent key.
+# Approval and write scope (Pawel, 2026-12-10 17:02 CET, via Coordek): approvals are skipped for
+# now. The agent has no approval step mid-run and no approval cards. The only approval is the
+# dispatcher's own: Coordek gets Pawel's tick before it sends a job. vault:ApprovalMode therefore
+# has one value, vault:ApprovalNone, and is deferred: more values are expected once the security
+# work happens. The agent may write anywhere: workspaceScoped is false (unrestricted).
+#
+# TODO (deferred, security): approvals, write scope and sandboxing for this project. Revisit
+# vault:ApprovalMode and vault:workspaceScoped when that work is done.
+# Everything here is additive to caps v2 (schemaVersion stays 2).
+# =============================================================================
+
+# ---- Tool surface (controlled vocabulary) ----------------------------------
+
+vault:AgentToolKind a owl:Class ;
+    rdfs:label "Agent tool kind" ;
+    rdfs:comment "A kind of thing a coding agent can do with a tool. A controlled vocabulary in the style of a SKOS concept scheme (each individual is a skos:Concept in vault:AgentToolKindScheme). A category, not a named tool: vault:Tool is a named tool a skill exposes to a chat model. A coding agent advertises the kinds that are enabled in its process now. Read-only access is expressed by not listing the write kinds, so no separate read-only flag exists." .
+
+vault:AgentToolKindScheme a skos:ConceptScheme ;
+    skos:prefLabel "Agent tool kinds"@en ;
+    rdfs:comment "The closed set of vault:AgentToolKind concepts. Add a concept here, with a vault:hasSideEffects value, before a process may advertise it." .
+
+vault:hasSideEffects a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "has side effects" ; rdfs:domain vault:AgentToolKind ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when a tool of this kind can change state outside the agent process (write files, run commands, push, call an arbitrary MCP tool). A CodingAgentProvider that offers such a kind must be ReadWrite (shape). MCP and Git are true because the kind does not say which calls the server or command allows." .
+
+vault:ToolFileRead a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
+    skos:inScheme vault:AgentToolKindScheme ; skos:prefLabel "file read"@en ;
+    rdfs:label "file read" ; vault:jsonValue "ToolFileRead" ; vault:hasSideEffects false ;
+    rdfs:comment "Read files (Strands built-in read)." .
+
+vault:ToolFileWrite a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
+    skos:inScheme vault:AgentToolKindScheme ; skos:prefLabel "file write"@en ;
+    rdfs:label "file write" ; vault:jsonValue "ToolFileWrite" ; vault:hasSideEffects true ;
+    rdfs:comment "Create, overwrite or edit files (Strands built-in write and edit)." .
+
+vault:ToolShell a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
+    skos:inScheme vault:AgentToolKindScheme ; skos:prefLabel "shell"@en ;
+    rdfs:label "shell" ; vault:jsonValue "ToolShell" ; vault:hasSideEffects true ;
+    rdfs:comment "Run shell commands (Strands built-in shell). A shell can also read, write and reach the network, so it is not narrowed by leaving other kinds out." .
+
+vault:ToolWebFetch a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
+    skos:inScheme vault:AgentToolKindScheme ; skos:prefLabel "web fetch"@en ;
+    rdfs:label "web fetch" ; vault:jsonValue "ToolWebFetch" ; vault:hasSideEffects false ;
+    rdfs:comment "Fetch a URL and read the content (Strands built-in web_fetch)." .
+
+vault:ToolWebSearch a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
+    skos:inScheme vault:AgentToolKindScheme ; skos:prefLabel "web search"@en ;
+    rdfs:label "web search" ; vault:jsonValue "ToolWebSearch" ; vault:hasSideEffects false ;
+    rdfs:comment "Search the web (Strands built-in web_search). The Strands docs say queries may go to a third-party search service, depending on the model provider and settings." .
+
+vault:ToolGit a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
+    skos:inScheme vault:AgentToolKindScheme ; skos:prefLabel "git"@en ;
+    rdfs:label "git" ; vault:jsonValue "ToolGit" ; vault:hasSideEffects true ;
+    rdfs:comment "Git operations as a dedicated tool. Strands has no built-in git tool: a process that offers this kind has added its own tool (the project plan lists git for Phase 4). Commands run through the shell tool are ToolShell, not ToolGit." .
+
+vault:ToolMcp a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
+    skos:inScheme vault:AgentToolKindScheme ; skos:prefLabel "MCP tools"@en ;
+    rdfs:label "MCP tools" ; vault:jsonValue "ToolMcp" ; vault:hasSideEffects true ;
+    rdfs:comment "Tools from one or more connected MCP servers (stdio, streamable HTTP or SSE). Which servers and tools is not advertised here." .
+
+vault:providesToolKind a owl:ObjectProperty ;
+    rdfs:label "provides tool kind" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range vault:AgentToolKind ;
+    vault:jsonField "providesToolKind" ;
+    rdfs:comment "A kind of tool enabled in the agent process now. Repeat per kind; at least one. Reported from the effective tool configuration of the process, not from what the framework could offer." .
+
+vault:workspaceScoped a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "workspace scoped" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range xsd:boolean ;
+    vault:jsonField "workspaceScoped" ;
+    rdfs:comment "True when the file and shell tools of this process are confined to one working directory, and cannot reach the rest of the host. False means unrestricted: the agent may write anywhere. Since 2026-12-10 (Pawel) the write location is unrestricted, so the value is false. The term is kept so the capability can be restricted later, with the deferred security work (write scope, sandboxing). A flag only: no path is advertised. Omit when the process does not enforce or report this. Absent is not false." .
+
+# ---- Approval (human in the loop) -------------------------------------------
+
+vault:ApprovalMode a owl:Class ;
+    rdfs:label "Approval mode" ;
+    rdfs:comment "Whether a human must approve tool calls while a run is in progress. Deferred (Pawel, 2026-12-10 17:02 CET): approvals are skipped for now. The agent has no approval step mid-run and no approval cards; the only approval is the dispatcher's own, Coordek gets Pawel's tick before it sends a job. So the vocabulary has one value, vault:ApprovalNone. More values are expected once the security work happens. Independent of the worker's trust level (vault:TrustLevel), which says whether a sender may start a run with the larger budget." .
+
+vault:ApprovalNone a vault:ApprovalMode, skos:Concept, owl:NamedIndividual ;
+    skos:inScheme vault:ApprovalModeScheme ; skos:prefLabel "no approval"@en ;
+    rdfs:label "none" ; vault:jsonValue "ApprovalNone" ;
+    rdfs:comment "The run has no approval step mid-run: every tool call runs without asking. This is the Strands harness default (interventions not set), and it is the current decision for the coding agent (Pawel, 2026-12-10). Approval, if any, happens before the job is sent: the dispatcher gets Pawel's tick." .
+
+vault:ApprovalModeScheme a skos:ConceptScheme ;
+    skos:prefLabel "Approval modes"@en ;
+    rdfs:comment "The closed set of vault:ApprovalMode concepts. One value today, ApprovalNone. Deferred: more values are expected once the security work happens." .
+
+vault:approvalMode a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "approval mode" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range vault:ApprovalMode ;
+    vault:jsonField "approvalMode" ;
+    rdfs:comment "Exactly one. Today only vault:ApprovalNone (approvals are skipped for now; deferred). Reported from the effective interventions setting of the process." .
+
+# ---- Model, request path, sessions, limits ----------------------------------
+
+vault:usesChatProvider a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "uses chat provider" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range vault:LlmChatProvider ;
+    vault:jsonField "usesChatProvider" ;
+    rdfs:comment "The chat provider whose llama-server this agent calls for its model. The loaded model (servesModel), the allowlist (availableModel) and the context size (nCtx) are read from that provider; a CodingAgentProvider does not repeat them, so the two cannot disagree after a model switch. The target may be published in another caps document (by vault-events), so a document need not contain the node it names." .
+
+vault:handledByWorker a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "handled by worker" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range vault:Worker ;
+    vault:jsonField "handledByWorker" ;
+    rdfs:comment "The doorbell Worker that takes requests for this agent, by IRI vid:worker-<workerId>. Its runnerKind is StrandsAgent. The Worker is not repeated in the caps document; its versions are the WorkerSnapshot published next to the provider (runsRelease)." .
+
+vault:resumableSessions a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "resumable sessions" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range xsd:boolean ;
+    vault:jsonField "resumableSessions" ;
+    rdfs:comment "True when a run can be continued later by session id, including after a process restart (Strands sessions persist a conversation to disk and rehydrate it for the same id). Omit when the process does not report it." .
+
+vault:turnLimit a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "turn limit" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range xsd:positiveInteger ;
+    vault:jsonField "turnLimit" ;
+    rdfs:comment "Most agent-loop turns the process allows for one request (Strands InvokeLimits turns; no limit applies unless one is passed). The doorbell request field maxTurns may only lower it, as for GrokCli. Omit when the process sets no limit." .
+
+vault:activeSessions a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "active sessions" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range xsd:nonNegativeInteger ;
+    vault:jsonField "activeSessions" ; vault:liveValue true ;
+    vault:liveSource "The agent process: the number of sessions it holds in memory at query time (running). Zero is a real value." ;
+    rdfs:comment "Live. Never stored on instances. Omit when the process does not count them." .
+
+# ---- Vault sync status (caps v2, additive and optional) ---------------------
+# How a device's vault sync is doing right now, published as a node in the caps v2
+# @graph on vault/caps/<device>. It is a vault:Snapshot (a live observation), so it
+# reuses snapshotOf, observedAt and publishedOn from slice 5. It adds no
+# new version string: the program doing the sync is an InstalledSoftware entry (see the
+# software inventory section below), and that entry names its SoftwareRelease.
+#
+# One abstract class and two wire types, because a hub and an agent report different
+# things and a document must be checkable without the topology instances:
+#   vault:SyncStatus       base class, not a wire type. Fields every reporter has.
+#   vault:AgentSyncStatus  one per vault-events agent (the CLI on box, nitro5, towerx
+#                          and VaultHome on the S24). Catch-up, local counts, pending.
+#   vault:HubSyncStatus    the box hub. What the hub stores: stored, live, tombstones.
+# The IRI of a node is the IRI of what it observes plus -sync (vid:towerx-agent-sync,
+# vid:box-hub-sync). It is not <device>-sync, because the box runs both an agent and
+# the hub on one device.
+#
+# Display hints for a viewer. Labels and comments are on the terms. skos:prefLabel is
+# the short caption to show. vault:displayUnit is the unit to print after a number.
+# Order and grouping are sh:order and sh:group on the property shapes in
+# shapes/sync-status.shacl.ttl, so a viewer reads one vocabulary (SHACL) for them.
+# Every value is optional unless the shapes say it is required; omit an unknown value,
+# never send JSON null.
+
+vault:displayUnit a owl:AnnotationProperty ;
+    rdfs:label "display unit" ;
+    rdfs:comment "On a property: the plain-English unit a viewer prints after the value, for example notes or files. Absent means the value has no unit. Not used for validation." .
+
+vault:SyncStatus a owl:Class ;
+    rdfs:subClassOf vault:Snapshot ;
+    rdfs:label "Vault sync status" ;
+    skos:prefLabel "Vault sync" ;
+    rdfs:comment "How one vault-events agent or hub is doing at the moment it was observed: which build, when it last synced, and how much it holds. Never used as a wire type; use AgentSyncStatus or HubSyncStatus. IRI is the observed agent or hub plus -sync." .
+
+vault:AgentSyncStatus a owl:Class ;
+    rdfs:subClassOf vault:SyncStatus ;
+    rdfs:label "Agent sync status" ;
+    skos:prefLabel "Device sync" ;
+    vault:jsonValue "AgentSyncStatus" ;
+    rdfs:comment "Sync health of one device that keeps a copy of the vault: the vault-events command-line agent, or the VaultHome app on the phone. Shows the last sync, whether it is catching up, how many notes and files it holds, and how many local changes still wait to be sent. snapshotOf is the agent, for example vid:towerx-agent." .
+
+vault:HubSyncStatus a owl:Class ;
+    rdfs:subClassOf vault:SyncStatus ;
+    rdfs:label "Hub sync status" ;
+    skos:prefLabel "Hub storage" ;
+    vault:jsonValue "HubSyncStatus" ;
+    rdfs:comment "What the vault-events hub holds: one stored entry for each note path, split into live notes and deletions it still remembers. The hub keeps no local vault folder and does not catch up from anyone, so it has none of the agent fields. snapshotOf is the hub, for example vid:box-hub." .
+
+# -- Shared by both -----------------------------------------------------------
+
+vault:syncProgram a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "sync program" ; skos:prefLabel "Sync program" ;
+    rdfs:domain vault:SyncStatus ; rdfs:range vault:InstalledSoftware ;
+    vault:jsonField "syncProgram" ; vault:liveValue true ;
+    vault:liveSource "The InstalledSoftware entry of the program that does the syncing on this device: vault-events for the CLI agent and the hub, VaultHome for the phone. It is the entry in the same document's software inventory, so the version, the git commit and the running flag are read there and not repeated here." ;
+    rdfs:comment "The installed program that does this device's vault sync. Follow it to see the program's name, version and whether it is running. Omitted when the device publishes no software inventory." .
+
+vault:lastSyncAt a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "last sync at" ; skos:prefLabel "Last synced" ;
+    rdfs:domain vault:SyncStatus ; rdfs:range xsd:dateTime ;
+    vault:jsonField "lastSyncAt" ; vault:liveValue true ;
+    vault:liveSource "Agent: the end time of the last catch-up pass that reached a hub, or the time the last incoming event was applied, whichever is later. Hub: the time it last stored an event. Not set by the clock alone: a device that never synced omits it." ;
+    rdfs:comment "When this device last took in changes from the network successfully: a finished catch-up or an applied incoming change. Omitted when it never has. Includes a UTC offset; show it in the viewer's own time zone." .
+
+# -- Agent only ---------------------------------------------------------------
+
+vault:lastPublishAt a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "last publish at" ; skos:prefLabel "Last sent" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range xsd:dateTime ;
+    vault:jsonField "lastPublishAt" ; vault:liveValue true ;
+    vault:liveSource "The time this agent last published a change of its own vault to the hub. An incoming change that was applied does not count." ;
+    rdfs:comment "When this device last sent one of its own changes to the others. Omitted when it never has." .
+
+vault:CatchUpState a owl:Class ;
+    rdfs:label "Catch-up state" ;
+    rdfs:comment "Whether an agent is comparing itself with the hub right now. Catch-up is the pass that asks the hub for its list and fetches what this device lacks." .
+
+vault:CatchUpIdle a vault:CatchUpState, owl:NamedIndividual ;
+    rdfs:label "idle" ; skos:prefLabel "Up to date" ; vault:jsonValue "CatchUpIdle" ;
+    rdfs:comment "No catch-up is running and the last one did not fail." .
+
+vault:CatchUpRunning a vault:CatchUpState, owl:NamedIndividual ;
+    rdfs:label "catching up" ; skos:prefLabel "Catching up" ; vault:jsonValue "CatchUpRunning" ;
+    rdfs:comment "A catch-up is running now. The status then says how many notes are done out of how many." .
+
+vault:CatchUpError a vault:CatchUpState, owl:NamedIndividual ;
+    rdfs:label "error" ; skos:prefLabel "Sync problem" ; vault:jsonValue "CatchUpError" ;
+    rdfs:comment "The last catch-up did not finish, for example because no hub answered. The status names the reason, may carry a short detail, and the agent retries by itself." .
+
+vault:catchUpState a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "catch-up state" ; skos:prefLabel "Catch-up" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range vault:CatchUpState ;
+    vault:jsonField "catchUpState" ; vault:liveValue true ;
+    vault:liveSource "Rust agent: set around catch_up_or_schedule in crates/vault-events/src/agent.rs (running while catch_up() runs, error when it returned Ok(false) or Err, idle after Ok(true)). VaultHome: SyncEngine.catchUpOrSchedule in vault-events/src/main/kotlin/com/vaulthome/events/SyncEngine.kt. Neither keeps this as a field today." ;
+    rdfs:comment "Whether this device is catching up with the hub, is up to date, or hit a problem. One of idle, catching up, or error." .
+
+vault:catchUpDone a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "catch-up done" ; skos:prefLabel "Fetched so far" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "notes" ;
+    vault:jsonField "catchUpDone" ; vault:liveValue true ;
+    vault:liveSource "Items of the plan_catchup fetch list already handled in the running pass (fetched plus failed). Present only while catching up." ;
+    rdfs:comment "While catching up: how many of the notes it has to fetch are already handled. Shown with the total, for example 120 of 340 notes. Never more than the total. Present only while catching up." .
+
+vault:catchUpTotal a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "catch-up total" ; skos:prefLabel "To fetch" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "notes" ;
+    vault:jsonField "catchUpTotal" ; vault:liveValue true ;
+    vault:liveSource "The length of the fetch list returned by plan_catchup (Rust AgentCore, Kotlin SyncCore.planCatchup) when the pass started. Present only while catching up." ;
+    rdfs:comment "While catching up: how many notes this device has to fetch in this pass. Present only while catching up." .
+
+vault:catchUpErrorMessage a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "catch-up error message" ; skos:prefLabel "Problem" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range xsd:string ;
+    vault:jsonField "catchUpErrorMessage" ; vault:liveValue true ;
+    vault:liveSource "Optional. A short phrase the agent writes for this failure, such as a count of failed items. Never an exception text, because those can carry paths. Present only when the state is error." ;
+    rdfs:comment "An optional short plain detail about the problem, up to 160 characters, next to the reason. It never contains a file path, a web address, a user name or a secret. Present only when the state is error." .
+
+vault:SyncErrorReason a owl:Class ;
+    rdfs:label "Sync error reason" ;
+    skos:prefLabel "Problem reason" ;
+    rdfs:comment "Why the last catch-up of an agent did not finish. A closed list, so a viewer can show a fixed sentence for each reason and translate it. The list is grounded in what the catch-up code does when it fails." .
+
+vault:SyncErrorNoHubAnswered a vault:SyncErrorReason, owl:NamedIndividual ;
+    rdfs:label "no hub answered" ; skos:prefLabel "No hub answered" ; vault:jsonValue "SyncErrorNoHubAnswered" ;
+    rdfs:comment "The agent asked the hub for its list and no hub replied in time. The hub may be offline or not linked. The agent retries by itself." .
+
+vault:SyncErrorReplyUnreadable a vault:SyncErrorReason, owl:NamedIndividual ;
+    rdfs:label "hub reply unreadable" ; skos:prefLabel "Hub reply unreadable" ; vault:jsonValue "SyncErrorReplyUnreadable" ;
+    rdfs:comment "A hub replied, but the reply could not be read, for example because it was not the expected format." .
+
+vault:SyncErrorApplyFailed a vault:SyncErrorReason, owl:NamedIndividual ;
+    rdfs:label "could not apply a change" ; skos:prefLabel "Could not apply a change" ; vault:jsonValue "SyncErrorApplyFailed" ;
+    rdfs:comment "A change from the hub could not be written to this device's vault, for example because the file system refused it." .
+
+vault:SyncErrorStateNotSaved a vault:SyncErrorReason, owl:NamedIndividual ;
+    rdfs:label "sync state not saved" ; skos:prefLabel "Sync state not saved" ; vault:jsonValue "SyncErrorStateNotSaved" ;
+    rdfs:comment "The changes were handled, but the agent could not save its own record of what it has synced." .
+
+vault:SyncErrorOther a vault:SyncErrorReason, owl:NamedIndividual ;
+    rdfs:label "other" ; skos:prefLabel "Other problem" ; vault:jsonValue "SyncErrorOther" ;
+    rdfs:comment "The catch-up failed for a reason that is not in this list. The detail, when there is one, says more." .
+
+vault:catchUpErrorReason a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "catch-up error reason" ; skos:prefLabel "Reason" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range vault:SyncErrorReason ;
+    vault:jsonField "catchUpErrorReason" ; vault:liveValue true ;
+    vault:liveSource "Rust agent: catch_up in crates/vault-events/src/agent.rs. Ok(false) (no hub answered) is SyncErrorNoHubAnswered. An Err is sorted by where it came from: reading the index reply (net::fetch_index) gives SyncErrorReplyUnreadable, applying an item (on_incoming_with) gives SyncErrorApplyFailed, saving the state gives SyncErrorStateNotSaved, and anything else SyncErrorOther. VaultHome: SyncEngine.catchUp and catchUpOrSchedule. Not recorded today." ;
+    rdfs:comment "Why the last catch-up did not finish: one of the reasons in the list. Required when the state is error, and absent otherwise." .
+
+vault:pendingChangeCount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "pending change count" ; skos:prefLabel "Waiting to send" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "changes" ;
+    vault:jsonField "pendingChangeCount" ; vault:liveValue true ;
+    vault:liveSource "Local edits seen but not yet published: the size of the debounce set in the Rust event loop (pending in agent.rs, 750 ms by default). VaultHome has no such queue today. Omit when the agent cannot tell." ;
+    rdfs:comment "How many local changes this device has noticed but not yet sent to the others. Usually zero. A number that stays above zero means sending is stuck." .
+
+vault:behindHubCount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "behind hub count" ; skos:prefLabel "Behind the hub" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "notes" ;
+    vault:jsonField "behindHubCount" ; vault:liveValue true ;
+    vault:liveSource "At the end of the last catch-up that reached a hub: the notes the hub listed that this device still lacks, which is the failed count in catch_up (Rust) and catchUp (Kotlin). Zero means fully caught up at that moment. It is not the difference between two counts." ;
+    rdfs:comment "How many notes the hub had that this device still lacked when the last catch-up ended. Zero means it was fully caught up then. Omitted before the first catch-up." .
+
+vault:noteCount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "note count" ; skos:prefLabel "Notes here" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "notes" ;
+    vault:jsonField "noteCount" ; vault:liveValue true ;
+    vault:liveSource "Count of the synced files on this device whose name ends in .md. Nothing counts it today: the Rust AgentState.entries and VaultHome EngineStatus.tracked count every synced path, not only notes." ;
+    rdfs:comment "How many Markdown notes this device holds locally and syncs. A subset of the file count." .
+
+vault:fileCount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "file count" ; skos:prefLabel "Files here" ;
+    rdfs:domain vault:AgentSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "files" ;
+    vault:jsonField "fileCount" ; vault:liveValue true ;
+    vault:liveSource "Count of the files on this device that exist and that vault-events syncs (is_synced_path in crates/vault-events/src/vault.rs is true): notes and attachments, not dot-directories such as .obsidian and not temporary files. Pawel, 2026-12-12: this scope, so it is comparable with the hub's liveCount." ;
+    rdfs:comment "How many files this device holds locally that vault-events syncs, notes and attachments together. Only files that exist are counted. Folders, hidden settings folders such as .obsidian, and temporary files are not counted, because vault-events does not sync them. This is the same set of files the hub counts as live, so the two can be compared. It is not a count of every file on disk." .
+
+# -- Hub only -----------------------------------------------------------------
+
+vault:storedCount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "stored count" ; skos:prefLabel "Stored" ;
+    rdfs:domain vault:HubSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "entries" ;
+    vault:jsonField "storedCount" ; vault:liveValue true ;
+    vault:liveSource "The number of paths in the hub store: Store::len() in crates/vault-events/src/store.rs, the same number vault-events index --summary prints as stored (r.stamps.len() in main.rs). One entry per path, holding that path's latest event." ;
+    rdfs:comment "How many note paths the hub remembers. Each path counts once, with its newest state. Equals live notes plus remembered deletions." .
+
+vault:liveCount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "live count" ; skos:prefLabel "Live notes" ;
+    rdfs:domain vault:HubSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "files" ;
+    vault:jsonField "liveCount" ; vault:liveValue true ;
+    vault:liveSource "Store::live_count() in crates/vault-events/src/store.rs: stamps that are not deleted. The same number index --summary prints as live." ;
+    rdfs:comment "How many of the stored paths are files that still exist. Comparable with the file count of an agent, which counts the same kind of files on that device." .
+
+vault:tombstoneCount a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "tombstone count" ; skos:prefLabel "Remembered deletions" ;
+    rdfs:domain vault:HubSyncStatus ; rdfs:range xsd:nonNegativeInteger ;
+    vault:displayUnit "files" ;
+    vault:jsonField "tombstoneCount" ; vault:liveValue true ;
+    vault:liveSource "Stored minus live. In main.rs index --summary prints r.stamps.len() - live as tombstones. The hub keeps them indefinitely (vault:keepsTombstones)." ;
+    rdfs:comment "How many deleted files the hub still remembers, so that a deletion reaches a device that was offline. Equals stored minus live." .
+
+# ---- Software inventory (caps v2, additive and optional) --------------------
+# Which programs are installed on a device, which release of each, and whether each is running.
+# A program (vault:Software) and a release of it (vault:SoftwareRelease) are static, in
+# instances/software.ttl. "Running" is not a property of a release: the same release can run on
+# the S24 and be stopped on towerx. So the live facts hang on an installation, one per program per
+# device:
+#   vault:SoftwareInventory  a Snapshot of one device. Lists its installations.
+#   vault:InstalledSoftware  one program on one device: which Software, which release (optional),
+#                            running yes or no, and since when (optional).
+# The release is the only place a version or a git commit is written. An installation never
+# carries a version string of its own. IRIs: vid:<device>-software for the inventory and
+# vid:<device>-<software>-installed for an entry (vid:towerx-vault-searchd-installed).
+# A device has at most one installation of a program (SHACL). The components advertised first are
+# vault-events, vault-searchd, qwen-chat-proxy, llama-server and VaultHome, but nothing in the
+# classes limits the list.
+
+vault:SoftwareInventory a owl:Class ;
+    rdfs:subClassOf vault:Snapshot ;
+    rdfs:label "Software inventory" ;
+    skos:prefLabel "Installed software" ;
+    vault:jsonValue "SoftwareInventory" ;
+    rdfs:comment "The programs installed on one device at the time it was observed, each with its version and whether it is running. snapshotOf is the device (vid:s24). IRI is the device plus -software." .
+
+vault:InstalledSoftware a owl:Class ;
+    rdfs:label "Installed software" ;
+    skos:prefLabel "Program" ;
+    vault:jsonValue "InstalledSoftware" ;
+    rdfs:comment "One program installed on one device: its name, the release it is at when that is known, and whether it is running. Not a program description (that is vault:Software) and not a version (that is vault:SoftwareRelease)." .
+
+vault:hasInstalledSoftware a owl:ObjectProperty ;
+    rdfs:label "has installed software" ; skos:prefLabel "Programs" ;
+    rdfs:domain vault:SoftwareInventory ; rdfs:range vault:InstalledSoftware ;
+    vault:jsonField "installedSoftware" ; vault:liveValue true ;
+    vault:liveSource "One InstalledSoftware node per component the publishing process can identify on the device. The process that already probes llama-server and vault-searchd for caps (probe_vault_caps in crates/vault-events/src/caps.rs) is the natural publisher." ;
+    rdfs:comment "The programs installed on this device. Repeated. Every entry is also a node in the same document." .
+
+vault:installedOn a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "installed on" ; skos:prefLabel "Device" ;
+    rdfs:domain vault:InstalledSoftware ; rdfs:range vault:Device ;
+    vault:jsonField "installedOn" ;
+    rdfs:comment "The device this program is installed on. Not the same as hosted on, which places a service." .
+
+vault:ofSoftware a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "of software" ; skos:prefLabel "Program" ;
+    rdfs:domain vault:InstalledSoftware ; rdfs:range vault:Software ;
+    vault:jsonField "software" ;
+    rdfs:comment "Which program this is, for example vault-searchd or llama-server. The friendly name is the label of that program." .
+
+vault:installedRelease a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "installed release" ; skos:prefLabel "Version" ;
+    rdfs:domain vault:InstalledSoftware ; rdfs:range vault:SoftwareRelease ;
+    vault:jsonField "release" ; vault:liveValue true ;
+    vault:liveSource "Per program: see the table in the README. Omitted when the version cannot be read. A dirty or unknown build omits it; never invent a version." ;
+    rdfs:comment "The version of the program that is installed: a release, with its version number and git commit. Omitted when it cannot be read." .
+
+vault:running a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "running" ; skos:prefLabel "Running" ;
+    rdfs:domain vault:InstalledSoftware ; rdfs:range xsd:boolean ;
+    vault:jsonField "running" ; vault:liveValue true ;
+    vault:liveSource "True when the program answered its own health check or is the process that publishes the document. False when it is installed and did not answer." ;
+    rdfs:comment "Yes when the program is running right now, no when it is installed but stopped. Unknown is expressed by leaving the program out, not by a third value." .
+
+vault:startedAt a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "started at" ; skos:prefLabel "Running since" ;
+    rdfs:domain vault:InstalledSoftware ; rdfs:range xsd:dateTime ;
+    vault:jsonField "startedAt" ; vault:liveValue true ;
+    vault:liveSource "The start time of the running process: for vault-events the started_ms of its presence info (crates/vault-events/src/presence.rs). No other component records it today." ;
+    rdfs:comment "When the running program last started. Only present while it is running. Omitted when not known." .

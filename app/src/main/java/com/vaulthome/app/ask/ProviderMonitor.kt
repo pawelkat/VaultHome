@@ -51,6 +51,12 @@ object ProviderMonitor {
     /** Chat-proxy bases to try for HTTP fallback (tailnet first, then lan if listed). */
     @Volatile var bases: (String) -> List<String> = { emptyList() }
 
+    /**
+     * The phone's own caps document, built in-process by the sync engine (the same JSON its vault/caps/<device>
+     * queryable answers). Used for [selfDevice]: a Zenoh session does not reliably query its own queryable.
+     */
+    @Volatile var selfCaps: (() -> String?)? = null
+
     /** Presence-triggered refresh; tests turn this off and call [refresh] themselves. */
     @Volatile var autoRefresh: Boolean = true
 
@@ -74,19 +80,18 @@ object ProviderMonitor {
     }
 
     fun restoreCache() {
-        val loaded = store.all().mapNotNull { rec ->
-            ProviderManifest.forDevice(rec.json, rec.device)?.let { list ->
-                Triple(rec.device, list.stamped(rec.source, rec.atMs, stale = true), CapsEvidence.from(rec, stale = true))
-            }
+        val loaded = store.all().filter { rec ->
+            isFor(rec.json, rec.device)
         }
         if (loaded.isEmpty()) return
         mutable.update { s ->
             val keep = s.manifests.filterValues { it.any { p -> !p.capsStale } }
             val keepEv = s.evidence.filterValues { !it.stale }
-            s.copy(
-                manifests = loaded.associate { it.first to it.second } + keep,
-                evidence = loaded.associate { it.first to it.third } + keepEv,
-            )
+            val manifests = loaded.mapNotNull { rec ->
+                ProviderManifest.forDevice(rec.json, rec.device)?.let { rec.device to it.stamped(rec.source, rec.atMs, stale = true) }
+            }.toMap()
+            val evidence = loaded.associate { it.device to CapsEvidence.from(it, stale = true) }
+            s.copy(manifests = manifests + keep, evidence = evidence + keepEv)
         }
     }
 
@@ -102,7 +107,7 @@ object ProviderMonitor {
                 evidence = if (alive) s.evidence else markEvidenceStale(s.evidence, device),
             )
         }
-        if (autoRefresh && alive && device != selfDevice) io.execute { refresh(device) }
+        if (autoRefresh && alive) io.execute { refresh(device) }
     }
 
     /**
@@ -111,13 +116,25 @@ object ProviderMonitor {
      */
     fun refresh(device: String, now: Long = System.currentTimeMillis()) {
         val live = mutable.value.alive[device] == true
+        if (device == selfDevice && device.isNotBlank()) {
+            val own = runCatching { selfCaps?.invoke() }.getOrNull()
+            if (own != null && isFor(own, device)) {
+                apply(device, own, CapsSource.Local, now, stale = false, error = null, zenohKey = ProviderManifest.key(device))
+                return
+            }
+        }
         // Identity is always hostedOn.deviceId, never the reply keyexpr (which may be the query selector).
         val specific = zenohReplies(ProviderManifest.key(device))
         applyAllFrom(specific, now)
-        if (pickForDevice(specific, device) != null) return
+        // The hub answers on its own key vault/caps/<name>-hub with a HubSyncStatus publishedOn the hub's device.
+        val hub = if (device.endsWith(HUB_SUFFIX)) emptyList() else zenohReplies(ProviderManifest.key(device + HUB_SUFFIX))
+        val hubReplies = hub.filter { CapsDocument.isHubStatus(it.payload) && CapsDocument.describes(it.payload, device) }
+        if (hubReplies.isNotEmpty()) apply(device + HUB_SUFFIX, hubReplies.first().payload, CapsSource.Zenoh, now, stale = false, error = null, zenohKey = hubReplies.first().key)
+        if (accepted(specific, device)) return
         val wild = zenohReplies(ProviderManifest.WILDCARD)
         applyAllFrom(wild, now)
-        if (pickForDevice(wild, device) != null) return
+        if (accepted(wild, device)) return
+        if (hubReplies.isNotEmpty()) return
         fallbackAfterZenoh(device, live, now, if (querier == null && caller == null) "no Zenoh session" else "no caps reply")
     }
 
@@ -136,11 +153,22 @@ object ProviderMonitor {
     internal fun pickForDevice(replies: List<QueryReply>, device: String): QueryReply? =
         replies.firstOrNull { ProviderManifest.forDevice(it.payload, device) != null }
 
+    /** A live reply for [device], with or without provider nodes. */
+    private fun accepted(replies: List<QueryReply>, device: String): Boolean = replies.any { isFor(it.payload, device) }
+
+    /** [json] is [device]'s caps: it lists a provider on it, names it, or (key id [device]) is a hub status on vault/caps/<device>. */
+    internal fun isFor(json: String, device: String): Boolean =
+        ProviderManifest.forDevice(json, device) != null || CapsDocument.describes(json, device) ||
+            (device.endsWith(HUB_SUFFIX) && CapsDocument.isHubStatus(json))
+
+    const val HUB_SUFFIX = "-hub"
+
     private fun applyAllFrom(replies: List<QueryReply>, now: Long) {
         for (hit in replies) {
-            val ids = ProviderManifest.parse(hit.payload).getOrNull()?.map { it.device }?.toSet() ?: continue
+            val providers = ProviderManifest.parse(hit.payload).getOrNull() ?: continue
+            val ids = providers.map { it.device }.toSet() + CapsDocument.devices(hit.payload)
             for (id in ids) {
-                if (id.isNotBlank() && id != selfDevice) {
+                if (id.isNotBlank()) {
                     apply(id, hit.payload, CapsSource.Zenoh, now, stale = mutable.value.alive[id] == false, error = null, zenohKey = hit.key)
                 }
             }
@@ -148,7 +176,7 @@ object ProviderMonitor {
     }
 
     private fun fallbackAfterZenoh(device: String, live: Boolean, now: Long, zenohError: String) {
-        val cached = store.get(device)?.takeIf { ProviderManifest.forDevice(it.json, it.device) != null }
+        val cached = store.get(device)?.takeIf { ProviderManifest.forDevice(it.json, it.device) != null || isFor(it.json, it.device) }
         if (cached != null) {
             apply(
                 device, cached.json, cached.source, cached.atMs, stale = true,
@@ -225,12 +253,15 @@ object ProviderMonitor {
         propsJson: String? = null,
         registryJson: String? = null,
     ) {
-        val list = ProviderManifest.forDevice(json, device)?.stamped(source, atMs, stale) ?: return
+        val providers = ProviderManifest.forDevice(json, device)
+        // Documents without provider nodes (sync status, software inventory, ZenohSession) are still this device's caps.
+        if (providers == null && !(source != CapsSource.Registry && isFor(json, device))) return
+        val list = providers?.stamped(source, atMs, stale)
         val ev = CapsEvidence(device, json, source, atMs, stale, zenohKey, healthJson, propsJson, registryJson)
         if (!stale) ev.toRecord()?.let(store::put)
         mutable.update { s ->
             s.copy(
-                manifests = s.manifests + (device to list),
+                manifests = if (list != null) s.manifests + (device to list) else s.manifests,
                 evidence = s.evidence + (device to ev),
                 errors = if (error == null) s.errors - device else s.errors + (device to error),
             )

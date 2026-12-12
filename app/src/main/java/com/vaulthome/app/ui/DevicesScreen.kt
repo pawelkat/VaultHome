@@ -47,6 +47,11 @@ import com.vaulthome.app.towerx.PowerAction
 import com.vaulthome.app.towerx.TowerXMonitor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.vaulthome.app.caps.CapsOntologyLoader
+import com.vaulthome.app.caps.CapsParser
+import com.vaulthome.app.caps.DeviceSyncSummary
 
 private val Green = Color(0xFF5CC489)
 
@@ -73,6 +78,15 @@ fun DevicesScreen(onBack: () -> Unit) {
 
     // Re-read the vault file, then probe /health on open and every few seconds while the page is shown.
     LaunchedEffect(Unit) { graph.deviceRegistry.reload() }
+    // Read every device's caps (live Zenoh, this phone's own document, hub key) on open and every 15 s while shown.
+    LaunchedEffect(loaded.registry, ps.session) {
+        while (true) {
+            withContext(Dispatchers.IO) {
+                loaded.registry.devices.filterNot { it.isPowerBoard }.forEach { ProviderMonitor.refresh(it.id) }
+            }
+            delay(15_000)
+        }
+    }
     LaunchedEffect(loaded.registry, suffix) {
         while (true) {
             DeviceProbe.probe(graph.nitro, loaded.registry.devices, suffix) { id, ok, detail ->
@@ -113,7 +127,15 @@ fun DevicesScreen(onBack: () -> Unit) {
                     if (resolved != null && sample != null && !sample.ok) add(sample.detail.take(80))
                 }.joinToString(" · ")
                 Text(status, color = if (l == Live.Online) Green else Muted, style = MaterialTheme.typography.bodySmall)
-                if (com.vaulthome.app.ask.DeviceUrls.isChatHost(d) || d.kind == RegDevice.KIND_PC) {
+                val devEv = ps.evidence[d.id]
+                if (!d.isPowerBoard && devEv != null) {
+                    val parser = remember { CapsParser(CapsOntologyLoader.bundledTerms, CapsOntologyLoader.bundledContext) }
+                    val summary = remember(devEv.rawJson) { DeviceSyncSummary.of(parser.parse(devEv.rawJson)) }
+                    val hubEv = ps.evidence[d.id + ProviderMonitor.HUB_SUFFIX]
+                    val hubSummary = remember(hubEv?.rawJson) { hubEv?.let { DeviceSyncSummary.of(parser.parse(it.rawJson)) } }
+                    DeviceSyncBlock(summary, hubSummary, now)
+                }
+                if (!d.isPowerBoard) {
                     val ev = ProviderMonitor.evidenceFor(d.id, loaded.registry.devices)
                     val capsLine = if (ev != null) {
                         val age = CapsAge.line(ev.source, ev.atMs, ev.stale, now)

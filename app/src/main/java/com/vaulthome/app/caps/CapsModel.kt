@@ -166,7 +166,9 @@ class CapsParser(
             val label = term?.label ?: resolved?.let(OntologyTerms::compact) ?: key
             val isList = v is JSONArray
             val elems = if (v is JSONArray) (0 until v.length()).map { v.opt(it) } else listOf(v)
+            val unit = term?.unit
             val values = elems.mapNotNull { classify(it, key, def, term, byId, titles) }
+                .map { if (unit != null && it is CapsValue.Num) it.copy(text = it.text + " " + unit) else it }
             values.forEach { if (it is CapsValue.Link && it.nodeId != null) onRef(it.nodeId, label) }
             wire[key] = values.map { wireOf(it) }
             fields += CapsField(key, resolved, label, term?.comment, term != null, values, isList)
@@ -258,7 +260,8 @@ class CapsParser(
 
     private fun link(id: String, byId: Map<String, JSONObject>, titles: Map<String, String>): CapsValue.Link {
         val inDoc = id in byId
-        val text = titles[id] ?: id.removePrefix(VAULT_ID_NS)
+        // Outside the document the ontology may still name it (a SoftwareRelease from software.ttl).
+        val text = titles[id] ?: ontology.label(id) ?: id.removePrefix(VAULT_ID_NS)
         return CapsValue.Link(id, text, if (inDoc) id else null)
     }
 

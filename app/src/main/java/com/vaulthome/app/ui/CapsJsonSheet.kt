@@ -59,11 +59,16 @@ fun CapsJsonSheet(device: String, onDismiss: () -> Unit) {
     val registry = (ctx.applicationContext as? VaultHomeApp)
         ?.graph?.deviceRegistry?.state?.value?.registry?.devices
         ?: emptyList()
+    // Ask for a fresh copy when the sheet opens, so it does not keep showing an older one.
+    androidx.compose.runtime.LaunchedEffect(device) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ProviderMonitor.refresh(device) }
+    }
     val ev = ps.evidence[device] ?: ProviderMonitor.evidenceFor(device, registry)
+    val hubEv = ps.evidence[device + ProviderMonitor.HUB_SUFFIX]?.takeIf { !device.endsWith(ProviderMonitor.HUB_SUFFIX) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Caps · ${hostLabel(device)}") },
-        text = { if (ev == null) Text("No caps document for $device yet.", color = Muted) else CapsSheetContent(device, ev) },
+        text = { if (ev == null) Text("No caps document for $device yet.", color = Muted) else CapsSheetContent(device, ev, hubEv) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         dismissButton = {
             TextButton(onClick = {
@@ -76,7 +81,7 @@ fun CapsJsonSheet(device: String, onDismiss: () -> Unit) {
 
 /** Ontology view by default; "Raw JSON" keeps the exact payload one tap away. */
 @Composable
-private fun CapsSheetContent(device: String, ev: CapsEvidence) {
+private fun CapsSheetContent(device: String, ev: CapsEvidence, hubEv: CapsEvidence? = null) {
     val ctx = LocalContext.current
     var raw by rememberSaveable { mutableStateOf(false) }
     Column {
@@ -99,6 +104,7 @@ private fun CapsSheetContent(device: String, ev: CapsEvidence) {
                 Text("Loading ontology…", color = Muted, style = MaterialTheme.typography.bodySmall)
             } else {
                 val now = System.currentTimeMillis()
+                hubEv?.let { HubCapsSection(device, it, terms, now) }
                 val health = ProviderHealth.sample(device)
                 val capsCtx = CapsContext(
                     device = device,
@@ -122,6 +128,19 @@ private fun CapsSheetContent(device: String, ev: CapsEvidence) {
                 }
             }
         }
+    }
+}
+
+/** The hub's own document from vault/caps/<device>-hub, shown under the device's caps when it answered. */
+@Composable
+private fun HubCapsSection(device: String, hubEv: CapsEvidence, terms: CapsOntologyLoader.Loaded, now: Long) {
+    val capsCtx = CapsContext(device = device, stale = hubEv.stale, atMs = hubEv.atMs, advertised = hubEv.source.isAdvertised, nowMs = now)
+    val state = remember(hubEv.rawJson, terms, hubEv.stale) {
+        buildCapsOntologyState(hubEv, terms.terms, CapsOntologyLoader.bundledContext, capsCtx)
+    }
+    Column(Modifier.padding(top = 12.dp)) {
+        Text(hubEv.zenohKey ?: "vault/caps/$device-hub", color = Ink, style = MaterialTheme.typography.labelMedium)
+        CapsOntologyBody(hubEv, state, now)
     }
 }
 
