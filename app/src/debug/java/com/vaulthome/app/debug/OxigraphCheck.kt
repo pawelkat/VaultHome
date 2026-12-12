@@ -7,14 +7,10 @@ import android.os.Debug
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,9 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -39,14 +32,12 @@ import com.vaulthome.app.ui.Muted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
-/** Debug-only Settings entry: loads the vault Ontology folder into Oxigraph and times queries. */
+/** Debug-only Settings entry: loads the vault Ontology folder into the in-memory Oxigraph store and times queries. */
 @Composable
 fun OxigraphCheckSection() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var onDisk by remember { mutableStateOf(false) }
     var events by remember { mutableStateOf(20_000) }
     var running by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf("") }
@@ -66,21 +57,9 @@ fun OxigraphCheckSection() {
     if (state.activeLib != null) {
         val version = runCatching { graphOxigraphVersion() }.getOrElse { "?" }
         Text(
-            "Active lib: ${state.activeLib}. Oxigraph $version, RocksDB ${if (state.hasRocksdb) "available" else "not in this library"}.",
+            "Active lib: ${state.activeLib}. Oxigraph $version, in-memory store.",
             color = Ink, style = MaterialTheme.typography.bodySmall,
         )
-        if (!state.hasRocksdb) {
-            Text(
-                "This build ships the in-memory store only (no RocksDB library).",
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Choice("In-memory store", !onDisk) { onDisk = false }
-        Choice(
-            if (state.hasRocksdb) "RocksDB on-disk store (app cache dir)" else "RocksDB on-disk (library did not load)",
-            onDisk,
-            enabled = state.hasRocksdb,
-        ) { onDisk = true }
         Text("Synthetic dated events (xsd:dateTime filter test; the ontology has none)", color = Muted, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0, 20_000, 100_000).forEach { n ->
@@ -95,7 +74,7 @@ fun OxigraphCheckSection() {
                 report = "Running…"
                 scope.launch {
                     report = withContext(Dispatchers.Default) {
-                        runCatching { runCheck(ctx, onDisk && state.hasRocksdb, events) }
+                        runCatching { runCheck(ctx, events) }
                             .getOrElse {
                                 val text = "FAILED: ${OxigraphNative.chainText(it)}"
                                 Log.e(OxigraphNative.TAG, text, it)
@@ -146,34 +125,17 @@ fun OxigraphCheckSection() {
     }
 }
 
-@Composable
-private fun Choice(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
-        Text(label, color = if (enabled) Ink else Color(0xFF555555), modifier = Modifier.padding(start = 8.dp))
-    }
-}
-
 private fun median(xs: List<Double>) = xs.sorted()[xs.size / 2]
 
 private fun f(x: Double) = "%.2f".format(x)
 
-internal fun runCheck(ctx: Context, onDisk: Boolean, events: Int): String {
+internal fun runCheck(ctx: Context, events: Int): String {
     val app = ctx.applicationContext as VaultHomeApp
     val out = StringBuilder()
     fun line(s: String) { out.appendLine(s) }
 
     val nativeBefore = Debug.getNativeHeapAllocatedSize() / 1024
-    val dbDir = File(ctx.cacheDir, "vault-graph-bench")
-    val graph = if (onDisk) {
-        dbDir.deleteRecursively()
-        VaultGraph.openOnDisk(dbDir.absolutePath)
-    } else {
-        VaultGraph.newInMemory()
-    }
+    val graph = VaultGraph.newInMemory()
     graph.use { g ->
         line("build: ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.SUPPORTED_ABIS.first()}")
         line("oxigraph ${graphOxigraphVersion()}; variant: ${g.variant()}")
@@ -228,11 +190,6 @@ internal fun runCheck(ctx: Context, onDisk: Boolean, events: Int): String {
         val nativeAfter = Debug.getNativeHeapAllocatedSize() / 1024
         line("native heap allocated: before $nativeBefore kB, after ${nativeAfter} kB (delta ${nativeAfter - nativeBefore} kB)")
         line("process rss at end: ${g.processRssKb()} kB (delta ${g.processRssKb().toLong() - rssStart} kB)")
-        if (onDisk) {
-            val size = dbDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1024
-            line("rocksdb directory on disk: $size kB")
-        }
     }
-    if (onDisk) dbDir.deleteRecursively()
     return out.toString()
 }
