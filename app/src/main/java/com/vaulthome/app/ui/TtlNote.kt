@@ -1,20 +1,25 @@
 package com.vaulthome.app.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.LinkAnnotation
@@ -31,7 +36,9 @@ import com.vaulthome.app.ttl.Turtle
 import com.vaulthome.app.ttl.TurtleDocument
 import com.vaulthome.app.ttl.TurtleTerm
 import com.vaulthome.app.ttl.TurtleTokenKind
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Comment = Color(0xFF6A9955)
 private val Keyword = Color(0xFFC586C0)
@@ -45,83 +52,95 @@ private val SubjectBg = Color(0xFF1A1A1A)
  * Renders a Turtle file: [raw] is a highlighted monospace dump; otherwise triples
  * are grouped by subject. Tapping a token with a resolved IRI jumps to that subject's
  * definition in this file, or calls [onIri] (copy) when it is not defined here.
+ *
+ * The parse runs on [Dispatchers.Default], not the main thread. The grouped view is a [LazyColumn], so the caller
+ * must not wrap it in a `verticalScroll`; the raw view is one Text and still needs one.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TtlNote(source: String, raw: Boolean, onIri: (String) -> Unit = {}) {
-    val doc = remember(source) { Turtle.parse(source) }
-    val requesters = remember(doc) {
-        doc.groups.mapNotNull { g -> g.subject.key()?.let { it to BringIntoViewRequester() } }.toMap()
+    val doc by produceState<TurtleDocument?>(null, source) {
+        value = withContext(Dispatchers.Default) { Turtle.parse(source) }
     }
+    val d = doc
+    if (d == null) {
+        Text("Parsing…", color = Muted, style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val listState = rememberLazyListState()
+    // Group index per jump target; the grouped list has [GROUPED_HEADER_ITEMS] items before the first group.
+    val groupIndex = remember(d) { d.groups.mapIndexedNotNull { i, g -> g.subject.key()?.let { it to i } }.toMap() }
     val scope = rememberCoroutineScope()
-    val onToken: (String) -> Unit = { iri ->
-        val requester = requesters[iri]
-        if (requester != null && !raw) scope.launch { requester.bringIntoView() }
+    val onTokenNow by rememberUpdatedState<(String) -> Unit> { iri ->
+        val index = groupIndex[iri]
+        if (index != null && !raw) scope.launch { listState.animateScrollToItem(index + GROUPED_HEADER_ITEMS) }
         else onIri(iri)
     }
+    // A stable callback, so the highlighted text below is built once per document, not on every recomposition.
+    val onToken: (String) -> Unit = remember { { iri -> onTokenNow(iri) } }
     if (raw) {
-        RawTtl(doc, onToken)
+        RawTtl(d, onToken)
     } else {
-        GroupedTtl(doc, requesters, onToken)
+        GroupedTtl(d, listState, onToken)
     }
 }
 
+private const val GROUPED_HEADER_ITEMS = 2
+
 @Composable
 private fun RawTtl(doc: TurtleDocument, onIri: (String) -> Unit) {
+    val text = remember(doc) { highlight(doc, onIri) }
     SelectionContainer {
         Text(
-            text = highlight(doc, onIri),
+            text = text,
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, color = Ink),
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GroupedTtl(
-    doc: TurtleDocument,
-    requesters: Map<String, BringIntoViewRequester>,
-    onIri: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        if (doc.prefixes.isNotEmpty()) {
-            Text("Prefixes", color = Muted, style = MaterialTheme.typography.labelSmall)
-            doc.prefixes.forEach { (name, iri) ->
-                Text(
-                    "${name.ifEmpty { ":" }} → $iri",
-                    color = Prefixed,
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+private fun GroupedTtl(doc: TurtleDocument, listState: LazyListState, onIri: (String) -> Unit) {
+    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+        // Item 0: prefixes. Item 1: parse issues / empty hint. Then one item per subject group.
+        item {
+            if (doc.prefixes.isNotEmpty()) {
+                Column {
+                    Text("Prefixes", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    doc.prefixes.forEach { (name, iri) ->
+                        Text(
+                            "${name.ifEmpty { ":" }} → $iri",
+                            color = Prefixed,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
             }
         }
-        if (doc.errors.isNotEmpty()) {
-            Text(
-                "Parsed with ${doc.errors.size} issue${if (doc.errors.size == 1) "" else "s"}; some triples may be missing.",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.labelSmall,
-            )
+        item {
+            Column {
+                if (doc.errors.isNotEmpty()) {
+                    Text(
+                        "Parsed with ${doc.errors.size} issue${if (doc.errors.size == 1) "" else "s"}; some triples may be missing.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                if (doc.groups.isEmpty() && doc.errors.isNotEmpty()) {
+                    Text("Could not group triples. Switch to Raw to read the file.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
-        doc.groups.forEach { group ->
-            val key = group.subject.key()
-            val requester = key?.let { requesters[it] }
-            SubjectBlock(group, onIri, requester)
-        }
-        if (doc.groups.isEmpty() && doc.errors.isNotEmpty()) {
-            Text("Could not group triples. Switch to Raw to read the file.", color = Muted, style = MaterialTheme.typography.bodySmall)
-        }
+        itemsIndexed(doc.groups) { _, group -> SubjectBlock(group, onIri) }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SubjectBlock(group: SubjectGroup, onIri: (String) -> Unit, requester: BringIntoViewRequester?) {
+private fun SubjectBlock(group: SubjectGroup, onIri: (String) -> Unit) {
     val mod = Modifier
         .fillMaxWidth()
         .background(SubjectBg)
         .padding(10.dp)
-        .let { m -> if (requester != null) m.bringIntoViewRequester(requester) else m }
     Column(mod, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TermText(group.subject, onIri, headline = true)
         group.triples.forEach { triple ->

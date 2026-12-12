@@ -2,6 +2,8 @@ package com.vaulthome.app.vault
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 
 data class VaultFile(
@@ -40,14 +42,46 @@ class VaultReader(
         return found.also { imageCache = it }
     }
 
-    /** All .ttl files in the vault tree (ontology and shapes). Cached like [scan]. Not embedded. */
+    /** Forget only the .ttl list (the graph page's reload), leaving the markdown and image scans cached. */
+    fun invalidateTurtle() {
+        turtleCache = null
+    }
+
+    /**
+     * All .ttl files (ontology and shapes). Cached like [scan]. Not embedded. Looks in `Ontology/` first, and only when
+     * that holds none walks the whole tree. Both use one DocumentsContract children query per directory
+     * ([FastTreeScan]) instead of the `DocumentFile` walk, which costs about three provider queries per file.
+     */
     fun scanTurtle(): List<VaultFile> {
         turtleCache?.let { return it }
-        val rootUri = store.treeUri() ?: return emptyList()
-        val root = DocumentFile.fromTreeUri(context, rootUri) ?: return emptyList()
-        val found = mutableListOf<VaultFile>()
-        walk(root, "", found, VaultFiles::isTurtle)
+        val tree = store.treeUri() ?: return emptyList()
+        val t0 = System.nanoTime()
+        var queries = 0
+        val list = { docId: String -> queries++; queryChildren(tree, docId) }
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val rootEntries = list(rootId)
+        val entries = FastTreeScan.findTurtle(rootId, rootEntries, list)
+        val found = entries.map { VaultFile(it.path, it.mtime, DocumentsContract.buildDocumentUriUsingTree(tree, it.id)) }
+        Log.i(GRAPH_TAG, "scanTurtle: ${found.size} .ttl in ${"%.0f".format((System.nanoTime() - t0) / 1e6)} ms, $queries provider queries")
         return found.also { turtleCache = it }
+    }
+
+    /** One query for a directory's children: id, name, mime, mtime. */
+    private fun queryChildren(tree: Uri, docId: String): List<DocEntry> {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+        val out = mutableListOf<DocEntry>()
+        context.contentResolver.query(children, projection, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                out += DocEntry(c.getString(0), c.getString(1) ?: continue, c.getString(2), if (c.isNull(3)) 0L else c.getLong(3))
+            }
+        }
+        return out
     }
 
     fun scan(): List<VaultFile> {
@@ -67,8 +101,26 @@ class VaultReader(
     }
 
     fun readNote(relativePath: String): String? {
-        val file = findByPath(relativePath) ?: scan().firstOrNull { it.relativePath == relativePath } ?: return null
+        val file = locate(relativePath) ?: return null
         return readText(file.uri)
+    }
+
+    /**
+     * Resolve [relativePath] to a vault file. Exact DocumentFile walk first, then the markdown and
+     * Turtle listings (case-insensitive), then a case-insensitive tree walk. Never throws.
+     */
+    fun locate(relativePath: String): VaultFile? {
+        findByPath(relativePath, ignoreCase = false)?.let { return it }
+        val listed = buildList {
+            addAll(runCatching { scan() }.getOrDefault(emptyList()))
+            addAll(runCatching { scanTurtle() }.getOrDefault(emptyList()))
+        }
+        val resolved = VaultPaths.resolve(relativePath, listed.map { it.relativePath })
+        if (resolved != null) {
+            listed.firstOrNull { it.relativePath == resolved }?.let { return it }
+            findByPath(resolved, ignoreCase = false)?.let { return it }
+        }
+        return findByPath(relativePath, ignoreCase = true)
     }
 
 
@@ -76,19 +128,31 @@ class VaultReader(
      * One file by relative vault path, looked up on the tree (not the [scan] cache). Used so today's
      * `Daily/yyyy-MM-dd.md` is found even when the last index run is a few days old.
      */
-    fun findByPath(relativePath: String): VaultFile? {
+    fun findByPath(relativePath: String, ignoreCase: Boolean = false): VaultFile? {
         val parts = relativePath.split('/').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
         val rootUri = store.treeUri() ?: return null
         val root = DocumentFile.fromTreeUri(context, rootUri) ?: return null
         var dir = root
+        val built = mutableListOf<String>()
         for ((i, part) in parts.withIndex()) {
-            val child = dir.findFile(part) ?: return null
-            if (i == parts.lastIndex) return if (child.isFile) VaultFile(relativePath, child.lastModified(), child.uri) else null
+            val child = findChild(dir, part, ignoreCase) ?: return null
+            val name = child.name ?: return null
+            built += name
+            if (i == parts.lastIndex) {
+                val path = built.joinToString("/")
+                return if (child.isFile) VaultFile(path, child.lastModified(), child.uri) else null
+            }
             if (!child.isDirectory) return null
             dir = child
         }
         return null
+    }
+
+    private fun findChild(dir: DocumentFile, name: String, ignoreCase: Boolean): DocumentFile? {
+        dir.findFile(name)?.let { return it }
+        if (!ignoreCase) return null
+        return dir.listFiles().firstOrNull { it.name?.equals(name, ignoreCase = true) == true }
     }
 
     /** Markdown files directly in [folder] (e.g. `Daily`), without walking the rest of the vault. */
@@ -125,5 +189,46 @@ class VaultReader(
 
     private companion object {
         const val MAX_BYTES = 1_000_000
+        const val GRAPH_TAG = "VaultHome-Graph"
+    }
+}
+
+/** One child row from a DocumentsContract children query. */
+data class DocEntry(val id: String, val name: String, val mime: String?, val mtime: Long) {
+    val isDir: Boolean get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
+}
+
+/** A found file: vault-relative path, document id and mtime. */
+data class FoundDoc(val path: String, val id: String, val mtime: Long)
+
+/**
+ * The directory walk behind [VaultReader.scanTurtle], with the children query injected so it runs in JVM tests.
+ * [list] returns a directory's children in one call; hidden entries (leading ".") are skipped before descending.
+ */
+object FastTreeScan {
+    const val ONTOLOGY_DIR = "Ontology"
+
+    /** `.ttl` files under [ONTOLOGY_DIR] when there are any, else under the whole tree. [rootEntries] = `list(rootId)`. */
+    fun findTurtle(rootId: String, rootEntries: List<DocEntry>, list: (String) -> List<DocEntry>): List<FoundDoc> {
+        val ontology = rootEntries.firstOrNull { it.isDir && it.name == ONTOLOGY_DIR }
+        if (ontology != null) {
+            val inOntology = mutableListOf<FoundDoc>()
+            walk(list(ontology.id), ONTOLOGY_DIR, list, VaultFiles::isTurtle, inOntology)
+            if (inOntology.isNotEmpty()) return inOntology
+        }
+        val all = mutableListOf<FoundDoc>()
+        walk(rootEntries, "", list, VaultFiles::isTurtle, all)
+        return all
+    }
+
+    fun walk(entries: List<DocEntry>, prefix: String, list: (String) -> List<DocEntry>, accept: (String) -> Boolean, out: MutableList<FoundDoc>) {
+        for (e in entries) {
+            if (e.name.startsWith(".")) continue
+            val path = if (prefix.isEmpty()) e.name else "$prefix/${e.name}"
+            when {
+                e.isDir -> walk(list(e.id), path, list, accept, out)
+                accept(e.name) -> out += FoundDoc(path, e.id, e.mtime)
+            }
+        }
     }
 }

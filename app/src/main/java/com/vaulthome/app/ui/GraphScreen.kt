@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -110,7 +111,9 @@ fun GraphScreen(onBack: () -> Unit, onOpenFile: (String) -> Unit) {
                 Icon(Icons.Filled.Refresh, contentDescription = "Reload TTL files", tint = Color(0xFFB0B0B0))
             }
         }
-        GraphBody(state, onOpenFile, onCopy = { clipboard.setText(AnnotatedString(it)) })
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxWidth()) {
+            GraphBody(state, onOpenFile, onCopy = { clipboard.setText(AnnotatedString(it)) })
+        }
     }
 }
 
@@ -125,7 +128,9 @@ internal fun GraphBody(state: TtlGraphUiState, onOpenFile: (String) -> Unit, onC
         OutlinedButton(onClick = { onCopy(fatal) }) { Text("Copy error") }
     }
     if (result == null) {
-        if (state.fatal == null) Text("Loading…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        // A load in progress shows what it is doing and the files loaded so far, so the page is never blank.
+        if (state.fatal == null) Text(state.stage ?: "Loading…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        if (state.partial.isNotEmpty()) FileList(state.partial, onOpenFile, onCopy)
         return
     }
     state.backendLabel?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
@@ -143,8 +148,13 @@ internal fun GraphBody(state: TtlGraphUiState, onOpenFile: (String) -> Unit, onC
         )
         return
     }
+    FileList(result.files, onOpenFile, onCopy)
+}
+
+@Composable
+private fun FileList(files: List<TtlFileStatus>, onOpenFile: (String) -> Unit, onCopy: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
-        items(result.files, key = { it.path }) { file ->
+        items(files, key = { it.path }) { file ->
             FileRow(file, onOpen = { onOpenFile(file.path) }, onCopy = onCopy)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }

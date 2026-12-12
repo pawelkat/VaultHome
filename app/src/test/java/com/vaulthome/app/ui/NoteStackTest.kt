@@ -19,4 +19,20 @@ class NoteStackTest {
         assertEquals(true, NoteBack.showArrow(1, canLeave = true, canReturnToAnswer = false))
         assertEquals(true, NoteBack.showArrow(1, canLeave = false, canReturnToAnswer = true))
     }
+
+    @Test fun forRootDoesNotReuseADifferentFilesStack() {
+        assertEquals(listOf("Ontology/core.ttl"), NoteStack.forRoot("Ontology/core.ttl", null))
+        assertEquals(
+            listOf("Ontology/core.ttl", "Ontology/devices.ttl"),
+            NoteStack.forRoot("Ontology/core.ttl", listOf("Ontology/core.ttl", "Ontology/devices.ttl")),
+        )
+        assertEquals(
+            listOf("Ontology/devices.ttl"),
+            NoteStack.forRoot("Ontology/devices.ttl", listOf("Ontology/core.ttl")),
+        )
+        assertEquals(
+            listOf("Ontology/esp32.ttl"),
+            NoteStack.forRoot("Ontology/esp32.ttl", listOf("Ontology/devices.ttl")),
+        )
+    }
 }

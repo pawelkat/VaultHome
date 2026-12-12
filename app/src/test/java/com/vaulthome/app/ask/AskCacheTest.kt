@@ -8,10 +8,8 @@ import org.junit.Test
 
 class AskCacheTest {
     private val cites = listOf(Citation("Daily/2026-10-31.md", "", "walked"))
-    private val answered = AskUiState(
-        question = "what I did yesterday?", asked = "what I did yesterday?",
-        outcome = AskOutcome.Nitro("You walked.", "qwen3", cites, null),
-    )
+    private val nitro = AskOutcome.Nitro("You walked.", "qwen3", cites, null)
+    private val answered = AskCache.answered("what I did yesterday?", nitro)
 
     @Test fun openSourceHidesButKeepsAnswerAndBackRestoresIt() {
         assertTrue(AskCache.visible(answered, askMode = true))
@@ -48,5 +46,34 @@ class AskCacheTest {
         val switched = AskCache.modeChanged(opened)
         assertFalse(AskCache.visible(switched, askMode = false))
         assertTrue(AskCache.visible(switched, askMode = true))
+    }
+}
+
+class AskThreadTest {
+    private val first = AskTurn("Where is nitro5?", AskOutcome.Nitro("On the desk.", "qwen3", emptyList(), null, host = "TowerX"))
+    private val second = AskTurn("And the S24?", AskOutcome.Nitro("In the bag.", "qwen3", emptyList(), null, host = "TowerX"))
+
+    @Test fun priorMessagesAreUserAssistantPairsInOrder() {
+        val msgs = AskThread.priorMessages(listOf(first, second))
+        assertEquals(listOf("user", "assistant", "user", "assistant"), msgs.map { it.role })
+        assertEquals(listOf("Where is nitro5?", "On the desk.", "And the S24?", "In the bag."), msgs.map { it.content })
+    }
+
+    @Test fun searchOnlyTurnsAreSkippedInPriorMessages() {
+        val onlySearch = AskTurn(
+            "find notes",
+            AskOutcome.SearchOnly(NitroSkip.Down, "down", "no local", emptyList(), null),
+        )
+        assertTrue(AskThread.priorMessages(listOf(onlySearch)).isEmpty())
+        val mixed = AskThread.priorMessages(listOf(onlySearch, first))
+        assertEquals(listOf("Where is nitro5?", "On the desk."), mixed.map { it.content })
+    }
+
+    @Test fun nitroPromptAppendsTheNewQuestionAfterPriorTurns() {
+        val prior = AskThread.priorMessages(listOf(first))
+        val msgs = NitroPrompt.messages("And the S24?", prior)
+        assertEquals(listOf("user", "assistant", "user"), msgs.map { it.role })
+        assertEquals("And the S24?", msgs.last().content)
+        assertEquals(listOf(ChatMessage("user", "solo")), NitroPrompt.messages("solo"))
     }
 }
