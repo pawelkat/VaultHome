@@ -228,7 +228,8 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
                 .weight(1f)
                 .fillMaxWidth()
                 .background(Color(0xFF101010))
-                .verticalScroll(scroll)
+                // The grouped TTL view is a LazyColumn and scrolls itself; a verticalScroll parent would crash it.
+                .let { if (isTtl && !raw) it else it.verticalScroll(scroll) }
                 .padding(12.dp),
         ) {
             if (isTtl) {

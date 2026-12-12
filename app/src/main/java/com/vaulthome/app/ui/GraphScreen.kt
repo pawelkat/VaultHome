@@ -128,7 +128,9 @@ internal fun GraphBody(state: TtlGraphUiState, onOpenFile: (String) -> Unit, onC
         OutlinedButton(onClick = { onCopy(fatal) }) { Text("Copy error") }
     }
     if (result == null) {
-        if (state.fatal == null) Text("Loading…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        // A load in progress shows what it is doing and the files loaded so far, so the page is never blank.
+        if (state.fatal == null) Text(state.stage ?: "Loading…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        if (state.partial.isNotEmpty()) FileList(state.partial, onOpenFile, onCopy)
         return
     }
     state.backendLabel?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
@@ -146,8 +148,13 @@ internal fun GraphBody(state: TtlGraphUiState, onOpenFile: (String) -> Unit, onC
         )
         return
     }
+    FileList(result.files, onOpenFile, onCopy)
+}
+
+@Composable
+private fun FileList(files: List<TtlFileStatus>, onOpenFile: (String) -> Unit, onCopy: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
-        items(result.files, key = { it.path }) { file ->
+        items(files, key = { it.path }) { file ->
             FileRow(file, onOpen = { onOpenFile(file.path) }, onCopy = onCopy)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
