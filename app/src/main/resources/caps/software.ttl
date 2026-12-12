@@ -1,0 +1,134 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Named programs and the releases a checker can compare.
+# grok --version on TowerX (2026-12-08) printed: grok 1.0.106 (f5c6f2a85b5a) [stable].
+# Koder still confirms that format on other hosts. The parenthetical hash is not part of the IRI.
+# No vault-events target is recorded here. vid:release-vault-events-5cc72be is a historical
+# example from the 2026-12-08 decision, not the release any worker should be on.
+
+vid:grok-cli a vault:Software ;
+    rdfs:label "grok CLI" ;
+    rdfs:comment "The grok command. grok --version prints a first line 'grok <version> (<hash>) [<channel>]'. Confirmed on TowerX for 1.0.106 on 2026-12-08." .
+
+vid:vault-events a vault:Software ;
+    rdfs:label "vault-events" ;
+    rdfs:comment "The vault-events binary that hosts doorbell workers. Its build string is vault-events <semver>+<short sha>. No targetRelease points here." .
+
+vid:release-grok-cli-1.0.106 a vault:SoftwareRelease ;
+    rdfs:label "grok CLI 1.0.106" ;
+    vault:releaseOf vid:grok-cli ;
+    vault:softwareVersion "1.0.106" ;
+    rdfs:comment "Accepts --output-format stream-json. TowerX observed grok 1.0.106 (f5c6f2a85b5a) [stable] on 2026-12-08. The hash is not part of this IRI. This is the GrokCli target until Koder records a newer one." .
+
+vid:release-grok-cli-1.0.92 a vault:SoftwareRelease ;
+    rdfs:label "grok CLI 1.0.92" ;
+    vault:releaseOf vid:grok-cli ;
+    vault:softwareVersion "1.0.92" ;
+    rdfs:comment "Rejects --output-format stream-json (exit 2). A snapshot that runs this release is behind the 1.0.106 target. Not a target." .
+
+vid:release-vault-events-5cc72be a vault:SoftwareRelease ;
+    rdfs:label "vault-events 5cc72be" ;
+    vault:releaseOf vid:vault-events ;
+    vault:softwareVersion "0.1.0" ;
+    vault:revision "5cc72be" ;
+    rdfs:comment "Historical example named in the 2026-12-08 decision. The S24 end-to-end run on 2026-12-07 used binary vault-events 5cc72be. Not a current target." .
+
+# Strands coding agent (Notes/Qwen-Coding-Agent-Strands-Caps-Project.md). Versions below are the
+# crates.io 0.1.0 developer previews (strands published 2026-12-01 03:41 CET, strands-harness
+# 2026-12-01 03:43 CET; the registry stamps are 02:41 and 02:43 UTC). No target is recorded for any
+# worker: the coding-agent worker does not exist yet. The wrapper binary has no release recorded.
+
+vid:strands a vault:Software ;
+    rdfs:label "strands (Rust crate)" ;
+    rdfs:comment "Strands Agents SDK for Rust: the agent loop, models, tools, MCP, hooks, interventions, sessions. crates.io strands, Apache-2.0, developer preview: a 0.x minor release may break the API." .
+
+vid:strands-harness a vault:Software ;
+    rdfs:label "strands-harness (Rust crate)" ;
+    rdfs:comment "Preconfigured Strands agent (create_harness) with built-in tools, context management and sessions, built on the strands crate. crates.io strands-harness, Apache-2.0, developer preview." .
+
+vid:strands-agent a vault:Software ;
+    rdfs:label "strands-agent (wrapper binary)" ;
+    rdfs:comment "The Rust binary that wraps a Strands agent, joins Zenoh, advertises the coding-agent capability and takes doorbell requests. Repository pawelkat/strands-agent per the project note log of 2026-12-10. No release is recorded yet." .
+
+vid:release-strands-0.1.0 a vault:SoftwareRelease ;
+    rdfs:label "strands 0.1.0" ;
+    vault:releaseOf vid:strands ;
+    vault:softwareVersion "0.1.0" ;
+    rdfs:comment "crates.io strands 0.1.0, published 2026-12-01 (MSRV Rust 1.96). The project pins =0.1." .
+
+vid:release-strands-harness-0.1.0 a vault:SoftwareRelease ;
+    rdfs:label "strands-harness 0.1.0" ;
+    vault:releaseOf vid:strands-harness ;
+    vault:softwareVersion "0.1.0" ;
+    rdfs:comment "crates.io strands-harness 0.1.0, published 2026-12-01 (MSRV Rust 1.96). Needs strands ^0.1.0." .
+
+# Builds that a software inventory entry names with release. For vault-events and VaultHome every build
+# is 0.1.0, so the short commit is the release identity: vid:release-<name>-<short sha>, with the
+# semver in softwareVersion and the commit in revision. A dirty or unknown build has no release node.
+# Sources: VaultSearch main head f10d3a4 (Cargo workspace version 0.1.0, presence build string
+# "vault-events 0.1.0+f10d3a4"); VaultHome commit ab3d30f (app versionName 0.1.0), seen in
+# vault-events peers as "vaulthome 0.1.0+ab3d30f" on the S24. No target is recorded for either.
+
+vid:vaulthome a vault:Software ;
+    rdfs:label "VaultHome" ;
+    rdfs:comment "The Android app that searches the vault and runs the vault-events agent on the phone. Its build string is vaulthome <versionName>+<short sha>. No targetRelease points here." .
+
+vid:release-vault-events-f10d3a4 a vault:SoftwareRelease ;
+    rdfs:label "vault-events f10d3a4" ;
+    vault:releaseOf vid:vault-events ;
+    vault:softwareVersion "0.1.0" ;
+    vault:revision "f10d3a4" ;
+    rdfs:comment "VaultSearch main at f10d3a4 (2026-12-10). Presence prints it as vault-events 0.1.0+f10d3a4. Not a target." .
+
+vid:release-vaulthome-ab3d30f a vault:SoftwareRelease ;
+    rdfs:label "VaultHome ab3d30f" ;
+    vault:releaseOf vid:vaulthome ;
+    vault:softwareVersion "0.1.0" ;
+    vault:revision "ab3d30f" ;
+    rdfs:comment "VaultHome commit ab3d30f (graph page fix). vault-events peers showed vaulthome 0.1.0+ab3d30f on the S24 on 2026-12-11. Not a target." .
+
+# Components a device can list in its software inventory (SoftwareInventory in caps v2).
+# Version sources, checked in VaultSearch main f10d3a4 and the vault (2026-12-12):
+#   vault-events: net::build_version() = <crate version>+<short sha> (presence), a build.rs embeds the sha.
+#   vault-searchd: Cargo workspace version 0.1.0. It has no build.rs, no --version flag and no version
+#     in the status reply, so a version can only be read from the git checkout it was built from.
+#   qwen-chat-proxy: contrib/chat_proxy.py. No version constant. Only the checkout's git commit exists.
+#   llama-server: GET /props build_info (b12977-1579b0254 on towerx, vault note of 2026-12-11) and
+#     llama-server --version (version: 1.1.1-dev (build 12977, commit 1579b0254), 2026-12-04).
+#   VaultHome: versionName 0.1.0 plus the git sha (EventSyncService.BUILD).
+
+vid:vault-searchd a vault:Software ;
+    rdfs:label "vault-searchd" ;
+    rdfs:comment "The daemon that keeps the vault embedding index warm and answers search over a local socket. Part of VaultSearch. No targetRelease points here." .
+
+vid:qwen-chat-proxy a vault:Software ;
+    rdfs:label "Qwen chat proxy" ;
+    rdfs:comment "The small HTTP proxy (contrib/chat_proxy.py in VaultSearch) in front of llama-server that adds the vault search tool for chat. Its health endpoint also reports llama-server and vault-searchd. It has no version of its own. No targetRelease points here." .
+
+vid:llama-server a vault:Software ;
+    rdfs:label "llama-server" ;
+    rdfs:comment "The llama.cpp HTTP server that loads a model and answers chat. Its build is a llama.cpp build number plus a commit, for example b12977-1579b0254. No targetRelease points here." .
+
+
+vid:release-vault-searchd-f10d3a4 a vault:SoftwareRelease ;
+    rdfs:label "vault-searchd f10d3a4" ;
+    vault:releaseOf vid:vault-searchd ;
+    vault:softwareVersion "0.1.0" ;
+    vault:revision "f10d3a4" ;
+    rdfs:comment "VaultSearch main at f10d3a4 (2026-12-10), workspace version 0.1.0. Not a target." .
+
+vid:release-vault-searchd-b2e9a9a a vault:SoftwareRelease ;
+    rdfs:label "vault-searchd b2e9a9a" ;
+    vault:releaseOf vid:vault-searchd ;
+    vault:softwareVersion "0.1.0" ;
+    vault:revision "b2e9a9a" ;
+    rdfs:comment "VaultSearch main at b2e9a9a (merge of PR 29, 2026-12-08), workspace version 0.1.0. Not a target." .
+
+vid:release-llama-server-b12977 a vault:SoftwareRelease ;
+    rdfs:label "llama-server b12977" ;
+    vault:releaseOf vid:llama-server ;
+    vault:softwareVersion "b12977" ;
+    vault:revision "1579b0254" ;
+    rdfs:comment "llama.cpp build 12977, commit 1579b0254. /props build_info printed b12977-1579b0254 on towerx on 2026-12-11; llama-server --version printed version: 1.1.1-dev (build 12977, commit 1579b0254) on 2026-12-04. The version is the build number because llama.cpp has no stable semver. Not a target." .

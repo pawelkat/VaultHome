@@ -76,6 +76,11 @@ vault:LlamaSwitch a vault:RunnerKind, owl:NamedIndividual ;
     vault:jsonDoc "worker" ;
     rdfs:comment "List or switch the one llama-server model from a host-local allowlist (VaultSearch LlamaSwitch worker)." .
 
+vault:StrandsAgent a vault:RunnerKind, owl:NamedIndividual ;
+    rdfs:label "Strands agent" ; vault:jsonValue "StrandsAgent" ;
+    vault:jsonDoc "worker" ;
+    rdfs:comment "A coding agent loop built on the Strands Agents SDK (Rust crates strands and strands-harness), reached through a doorbell request on the existing key vault/request/<workerId>, not on a dedicated agent key. The capability it offers is a vault:CodingAgentProvider in caps v2, linked from the provider by vault:handledByWorker. Named for the runner mechanism, like GrokCli, and not for the model: the model is whatever the backing chat provider serves." .
+
 vault:DoorbellRequest a owl:Class ;
     rdfs:label "Doorbell request" ;
     vault:jsonValue "DoorbellRequest" ;
@@ -168,7 +173,7 @@ vault:workerStatus a owl:ObjectProperty, owl:FunctionalProperty ;
 vault:runnerKind a owl:ObjectProperty, owl:FunctionalProperty ;
     rdfs:label "runner kind" ; rdfs:domain vault:Worker ; rdfs:range vault:RunnerKind ;
     vault:jsonField "runnerKind" ; vault:jsonDoc "worker" ;
-    rdfs:comment "QwenProxy, GrokCli, or LlamaSwitch." .
+    rdfs:comment "QwenProxy, GrokCli, LlamaSwitch, or StrandsAgent." .
 
 vault:rpcKey a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "RPC key" ; rdfs:domain vault:Worker ; rdfs:range xsd:string ;

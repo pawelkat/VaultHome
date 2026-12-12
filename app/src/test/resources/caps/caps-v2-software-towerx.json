@@ -1,0 +1,56 @@
+{
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
+  "schemaVersion": 2,
+  "@graph": [
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-software",
+      "@type": "SoftwareInventory",
+      "label": "Installed software on towerx",
+      "comment": "Illustrative example values, not a live reading. The llama-server build is the one /props reported on 2026-12-11. The Qwen chat proxy has no version of its own, so it has no release.",
+      "snapshotOf": "https://pawelkat.github.io/vault-ontology/id/towerx",
+      "publishedOn": "https://pawelkat.github.io/vault-ontology/id/towerx",
+      "observedAt": "2026-12-12T13:05:00+01:00",
+      "installedSoftware": [
+        "https://pawelkat.github.io/vault-ontology/id/towerx-vault-events-installed",
+        "https://pawelkat.github.io/vault-ontology/id/towerx-vault-searchd-installed",
+        "https://pawelkat.github.io/vault-ontology/id/towerx-qwen-chat-proxy-installed",
+        "https://pawelkat.github.io/vault-ontology/id/towerx-llama-server-installed"
+      ]
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-vault-events-installed",
+      "@type": "InstalledSoftware",
+      "installedOn": "https://pawelkat.github.io/vault-ontology/id/towerx",
+      "software": "https://pawelkat.github.io/vault-ontology/id/vault-events",
+      "release": "https://pawelkat.github.io/vault-ontology/id/release-vault-events-f10d3a4",
+      "running": true,
+      "startedAt": "2026-12-12T08:15:00+01:00"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-vault-searchd-installed",
+      "@type": "InstalledSoftware",
+      "installedOn": "https://pawelkat.github.io/vault-ontology/id/towerx",
+      "software": "https://pawelkat.github.io/vault-ontology/id/vault-searchd",
+      "release": "https://pawelkat.github.io/vault-ontology/id/release-vault-searchd-f10d3a4",
+      "running": true,
+      "startedAt": "2026-12-12T08:15:20+01:00"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-qwen-chat-proxy-installed",
+      "@type": "InstalledSoftware",
+      "installedOn": "https://pawelkat.github.io/vault-ontology/id/towerx",
+      "software": "https://pawelkat.github.io/vault-ontology/id/qwen-chat-proxy",
+      "running": true,
+      "startedAt": "2026-12-11T20:02:00+01:00"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-llama-server-installed",
+      "@type": "InstalledSoftware",
+      "installedOn": "https://pawelkat.github.io/vault-ontology/id/towerx",
+      "software": "https://pawelkat.github.io/vault-ontology/id/llama-server",
+      "release": "https://pawelkat.github.io/vault-ontology/id/release-llama-server-b12977",
+      "running": true,
+      "startedAt": "2026-12-11T20:01:30+01:00"
+    }
+  ]
+}

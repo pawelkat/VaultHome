@@ -72,10 +72,30 @@ class ZenohLink private constructor(private val session: Session, private val de
 
     override fun fetchIndex(timeoutMs: Long): IndexReply? {
         var out: IndexReply? = null
+        var unreadable = 0
         query(VaultKey.INDEX_KEY, timeoutMs) { s ->
-            if (out == null) out = runCatching { IndexReply.decode(s.payload.toBytes()) }.getOrNull()
+            if (out == null) {
+                out = runCatching { IndexReply.decode(s.payload.toBytes()) }.getOrNull()
+                if (out == null) unreadable++
+            }
         }
+        if (out == null && unreadable > 0) throw ReplyUnreadableException("$unreadable index replies could not be decoded")
         return out
+    }
+
+    private val servedQueryables = ArrayList<AutoCloseable>()
+
+    override fun serveQueryable(keyExpr: String, answer: () -> String?): AutoCloseable? {
+        val ke = KeyExpr.tryFrom(keyExpr).getOrThrow()
+        val q = session.declareQueryable(ke, Callback<Query> { query ->
+            query.use {
+                val body = runCatching { answer() }.getOrNull() ?: return@use
+                runCatching { it.reply(ke, ZBytes.from(body)) }
+            }
+        }).getOrThrow()
+        val handle = AutoCloseable { runCatching { q.close() } }
+        synchronized(servedQueryables) { servedQueryables += handle }
+        return handle
     }
 
     override fun fetchNote(path: String, timeoutMs: Long): NoteEvent? {
@@ -254,6 +274,7 @@ class ZenohLink private constructor(private val session: Session, private val de
     override fun close() {
         runCatching { sweeper?.shutdownNow() }
         sweeper = null
+        synchronized(servedQueryables) { servedQueryables.forEach { runCatching { it.close() } }; servedQueryables.clear() }
         runCatching { hubPresenceSub?.close() }
         hubPresenceSub = null
         synchronized(livelinessSubs) { livelinessSubs.forEach { runCatching { it.close() } }; livelinessSubs.clear() }

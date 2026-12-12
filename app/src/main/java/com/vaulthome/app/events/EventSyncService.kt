@@ -182,6 +182,8 @@ class EventSyncService : Service() {
             // Worker snapshot puts (Idle/Busy) and terminal doorbell callbacks for this app's requests.
             watchKeys = listOf(com.vaulthome.app.ask.WorkerSnapshot.WILDCARD, com.vaulthome.app.ask.Doorbell.CALLBACK_KEY),
             onKeySample = { key, payload -> com.vaulthome.app.ask.LlamaSwitchMonitor.onSample(key, payload) },
+            // vault/caps/<device>: AgentSyncStatus plus a SoftwareInventory naming this build (vault-ontology #20).
+            capsBuild = BUILD,
         )
         engine = e
         com.vaulthome.app.towerx.TowerXMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
