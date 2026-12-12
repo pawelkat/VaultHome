@@ -42,7 +42,7 @@ class ProvidersTest {
         assertEquals(16384, q.nCtx)
         assertEquals(2048, q.maxTokensSuggest)
         assertEquals("https://towerx.tailf52603.ts.net", q.baseUrl)
-        assertEquals("TowerX", q.hostLabel)
+        assertEquals("towerx", q.hostLabel)
         assertFalse(list[1].isChat)
         assertNull(list[1].nCtx)
     }

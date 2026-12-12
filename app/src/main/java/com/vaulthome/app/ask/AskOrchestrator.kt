@@ -26,8 +26,8 @@ sealed interface AskOutcome {
         val model: String?,
         override val citations: List<Citation>,
         override val searchError: String?,
-        /** Which chat proxy answered (device label, e.g. `TowerX` or `Nitro`). */
-        val host: String = "Nitro",
+        /** Which chat proxy answered: the provider's host label (device name from the registry, else the device id). */
+        val host: String = "Remote",
         /** Set when the app applied its own token cap (the nitro5 1024 fallback when `nCtx` is missing). */
         val sizingNote: String? = null,
     ) : AskOutcome
@@ -40,6 +40,26 @@ sealed interface AskOutcome {
         override val citations: List<Citation>,
         override val searchError: String?,
     ) : AskOutcome
+
+    /**
+     * Answer from a doorbell coding-agent worker (strands-agent serve). [status] is the terminal state (Done, Blocked,
+     * Error, Rejected, Timeout, NotSent, ...); [sessionId] is the agent session the next turn continues.
+     */
+    data class Agent(
+        val answer: String,
+        val worker: String,
+        val device: String,
+        val status: String,
+        val requestId: String,
+        val sessionId: String? = null,
+        val steps: List<String> = emptyList(),
+        val reason: String? = null,
+        val truncated: Boolean = false,
+        override val citations: List<Citation> = emptyList(),
+        override val searchError: String? = null,
+    ) : AskOutcome {
+        val ok: Boolean get() = status == "Done"
+    }
 
     /** Neither Nitro nor a local generator: show the hits (current search behaviour). */
     data class SearchOnly(
@@ -96,7 +116,13 @@ class AskOrchestrator(
         return ProviderRouting.route(all, s.pinnedProviderId, s.skills) { ProviderAvailability.of(it, s.skills, sources) }
     }
 
-    suspend fun ask(question: String, prior: List<ChatMessage> = emptyList(), onPhase: (AskPhase) -> Unit = {}): AskOutcome = coroutineScope {
+    suspend fun ask(
+        question: String,
+        prior: List<ChatMessage> = emptyList(),
+        /** Host label of the provider being tried, before its phases (for "Asking <host>…"). */
+        onProvider: (String) -> Unit = {},
+        onPhase: (AskPhase) -> Unit = {},
+    ): AskOutcome = coroutineScope {
         val q = question.trim()
         require(q.isNotEmpty()) { "Empty question" }
         val config = settings()
@@ -110,6 +136,7 @@ class AskOrchestrator(
         routing.skipped.filter { it.reason != Availability.Disabled.label }.forEach { notes += "${it.provider.hostLabel}: ${it.reason}; " }
         var detail = if (notes.isEmpty()) "No chat provider is enabled in Settings" else ""
         for ((index, p) in routing.order.withIndex()) {
+            onProvider(p.hostLabel)
             onPhase(AskPhase.CheckingNitro)
             val (health, url) = probe(p)
             onHealth(p.device, health == Health.Ok, describe(health))
@@ -198,7 +225,7 @@ class AskOrchestrator(
     private fun describe(h: Health): String = when (h) {
         Health.Ok -> "up"
         is Health.Loading -> "not ready (${h.detail.take(160)})"
-        is Health.Down -> h.reason.replace("Nitro", "proxy")
+        is Health.Down -> h.reason
     }
 
     private class Hits(val citations: List<Citation>, val error: String?)

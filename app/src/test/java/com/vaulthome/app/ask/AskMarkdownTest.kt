@@ -14,7 +14,7 @@ class AskMarkdownTest {
         val md = AskMarkdown.format("What pins?", AskOutcome.Nitro("Use GPIO 12.", "qwen3", cites, null))
         assertFalse(md.contains("Answer from") || md.contains("qwen3"))
         assertTrue(md.lines().first().startsWith("*Q:"))
-        assertEquals("Nitro · qwen3", AskMarkdown.sourceLabel(AskOutcome.Nitro("a", "qwen3", cites, null)))
+        assertEquals("Remote · qwen3", AskMarkdown.sourceLabel(AskOutcome.Nitro("a", "qwen3", cites, null)))
         assertTrue(md.contains("Use GPIO 12."))
         // No on-device Sources footer under a Nitro answer, even if citations were passed.
         assertFalse(md.contains("### Sources") || md.contains("CrowPanel") || md.contains("No matching notes"))
@@ -30,7 +30,7 @@ class AskMarkdownTest {
     @Test fun localAndSearchOnlyAreMarkedLocal() {
         val local = AskMarkdown.format("q", AskOutcome.Local("a", NitroSkip.Down, "timeout", cites, null))
         assertEquals("On-device", AskMarkdown.sourceLabel(AskOutcome.Local("a", NitroSkip.Down, "timeout", cites, null)))
-        assertTrue(local.contains("Nitro skipped: timeout"))
+        assertTrue(local.contains("Remote skipped: timeout"))
         val so = AskMarkdown.format("q", AskOutcome.SearchOnly(NitroSkip.Disabled, "Nitro is off", "No local model", emptyList(), null))
         assertEquals("Matching notes", AskMarkdown.sourceLabel(AskOutcome.SearchOnly(NitroSkip.Disabled, "x", "", emptyList(), null)))
         assertTrue(so.contains("No matching notes"))
@@ -46,7 +46,7 @@ class AskMarkdownTest {
     @Test fun modelPathIsShortened() {
         assertEquals("Qwen3-8B-Q4_K_M", AskMarkdown.shortModel("/home/pawelk/models/Qwen3-8B-Q4_K_M.gguf"))
         assertEquals(null, AskMarkdown.shortModel("  "))
-        assertEquals("Nitro", AskMarkdown.sourceLabel(AskOutcome.Nitro("a", null, emptyList(), null)))
+        assertEquals("Remote", AskMarkdown.sourceLabel(AskOutcome.Nitro("a", null, emptyList(), null)))
     }
 
     @Test fun answerStartsBodyAndLocalSourcesAreWikilinks() {

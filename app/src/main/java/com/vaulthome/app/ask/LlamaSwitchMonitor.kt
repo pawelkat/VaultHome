@@ -125,6 +125,9 @@ object LlamaSwitchMonitor {
         }
     }
 
+    /** True when [id] is a switch this phone sent (callback routing, see [DoorbellRouter]). */
+    fun owns(id: String): Boolean = mutable.value.jobs.values.any { it.id == id }
+
     fun onSessionStarted() {
         run { fetchAllWorkers() }
     }

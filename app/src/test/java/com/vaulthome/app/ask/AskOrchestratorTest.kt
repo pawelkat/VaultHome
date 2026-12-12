@@ -77,7 +77,7 @@ class AskOrchestratorTest {
         // An old offline sample says nothing any more: Nitro is tried again.
         val gw2 = TwoHosts(Health.Ok)
         val later = AskOrchestrator(gw2, { AskSettings() }, { hits }, healthSample = { fresh }, now = { 1_000 + ProviderAvailability.HEALTH_TTL_MS + 1 })
-        assertEquals("Nitro", (later.ask("q") as AskOutcome.Nitro).host)
+        assertEquals("Nitro 5", (later.ask("q") as AskOutcome.Nitro).host)
     }
 
     private fun chatProvider(device: String, id: String, skills: List<String> = listOf(Skills.VAULT), ready: Boolean = true, nCtx: Int? = 16384, max: Int? = 2048) = Provider(
@@ -99,7 +99,7 @@ class AskOrchestratorTest {
     @Test fun autoPickRuleAsksNitroFirstWhenBothAreUp() = runBlocking {
         val gw = TwoHosts(Health.Ok)
         val out = withTowerX(gw, agent = true).ask("q") as AskOutcome.Nitro
-        assertEquals("Nitro", out.host)
+        assertEquals("Nitro 5", out.host)
         assertEquals(listOf(NITRO_URL), gw.asked)
     }
 
@@ -113,14 +113,14 @@ class AskOrchestratorTest {
     @Test fun pinnedProviderFallsThroughWhenItFails() = runBlocking {
         val gw = TwoHosts(Health.Down("Nitro refused the connection"))
         val out = withTowerX(gw, agent = true, settings = AskSettings(pinnedProviderId = "towerx-qwen")).ask("q") as AskOutcome.Nitro
-        assertEquals("Nitro", out.host)
+        assertEquals("Nitro 5", out.host)
         assertEquals(listOf(NITRO_URL), gw.asked)
     }
 
     @Test fun towerxUnhealthyAfterNitroDownGivesCombinedDetail() = runBlocking {
         val gw = TwoHosts(Health.Loading("vault_searchd down"), nitro = Health.Down("Nitro refused the connection"))
         val out = withTowerX(gw, agent = true).ask("q") as AskOutcome.SearchOnly
-        assertEquals("Nitro: Nitro refused the connection; vault_searchd down", out.nitroDetail)
+        assertEquals("Nitro 5: Nitro refused the connection; vault_searchd down", out.nitroDetail)
         assertEquals(NitroSkip.Loading, out.nitro)
     }
 

@@ -56,7 +56,7 @@ class NitroClientTest {
         val started = System.nanoTime()
         val h = client.health(base)
         val ms = (System.nanoTime() - started) / 1_000_000
-        assertEquals(Health.Down("Nitro health check timed out"), h)
+        assertEquals(Health.Down("chat proxy health check timed out"), h)
         assertTrue("took $ms ms", ms < 1_500)
     }
 
@@ -103,7 +103,7 @@ class NitroClientTest {
             client.chat(base, listOf(ChatMessage("user", "x")))
             fail("expected NitroException")
         } catch (e: NitroException) {
-            assertEquals("Nitro returned an empty answer", e.message)
+            assertEquals("chat proxy returned an empty answer", e.message)
         }
     }
 
@@ -113,7 +113,7 @@ class NitroClientTest {
             client.chat(base, listOf(ChatMessage("user", "x")))
             fail("expected NitroException")
         } catch (e: NitroException) {
-            assertEquals("Nitro answer timed out", e.message)
+            assertEquals("chat proxy answer timed out", e.message)
         }
     }
 

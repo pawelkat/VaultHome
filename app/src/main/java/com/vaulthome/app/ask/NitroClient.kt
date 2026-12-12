@@ -60,8 +60,8 @@ class NitroClient(
             val code = connection.responseCode
             when (code) {
                 200 -> Health.Ok
-                503 -> Health.Loading(readError(connection).ifBlank { "Nitro is loading the model" })
-                else -> Health.Down("Nitro /health returned HTTP $code")
+                503 -> Health.Loading(readError(connection).ifBlank { "the chat proxy is loading the model" })
+                else -> Health.Down("chat proxy /health returned HTTP $code")
             }
         } catch (e: Exception) {
             Health.Down(describe(e, "health check"))
@@ -86,7 +86,7 @@ class NitroClient(
             val code = connection.responseCode
             if (code !in 200..299) {
                 val detail = readError(connection)
-                throw NitroException("Nitro chat returned HTTP $code" + if (detail.isNotBlank()) ": $detail" else "")
+                throw NitroException("chat proxy returned HTTP $code" + if (detail.isNotBlank()) ": $detail" else "")
             }
             val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             ChatJson.parseReply(text)
@@ -116,9 +116,9 @@ class NitroClient(
     }.getOrDefault("")
 
     private fun describe(e: Exception, stage: String): String = when (e) {
-        is SocketTimeoutException -> "Nitro $stage timed out"
-        is java.net.ConnectException -> "Nitro refused the connection"
-        is java.net.UnknownHostException -> "Nitro host not found"
+        is SocketTimeoutException -> "chat proxy $stage timed out"
+        is java.net.ConnectException -> "chat proxy refused the connection"
+        is java.net.UnknownHostException -> "chat proxy host not found"
         else -> {
             val msg = e.message.orEmpty()
             if (msg.contains("CLEARTEXT", ignoreCase = true)) {
@@ -148,12 +148,12 @@ object ChatJson {
     }
 
     fun parseReply(json: String): ChatReply {
-        val root = try { JSONObject(json) } catch (e: Exception) { throw NitroException("Nitro sent invalid JSON", e) }
+        val root = try { JSONObject(json) } catch (e: Exception) { throw NitroException("chat proxy sent invalid JSON", e) }
         val choice = root.optJSONArray("choices")?.optJSONObject(0)
-            ?: throw NitroException("Nitro reply has no choices")
-        val message = choice.optJSONObject("message") ?: throw NitroException("Nitro reply has no message")
+            ?: throw NitroException("chat proxy reply has no choices")
+        val message = choice.optJSONObject("message") ?: throw NitroException("chat proxy reply has no message")
         val content = stripThinking(if (message.isNull("content")) "" else message.optString("content"))
-        if (content.isBlank()) throw NitroException("Nitro returned an empty answer")
+        if (content.isBlank()) throw NitroException("chat proxy returned an empty answer")
         val model = root.optString("model").takeIf { it.isNotBlank() }
         return ChatReply(content, model)
     }

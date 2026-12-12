@@ -299,7 +299,7 @@ class LlamaSwitchTest {
 
     @Test fun confirmTextNamesHostModelAndWorker() {
         val t = target()
-        assertEquals("Switch Boxa to Big 27B Q2_0?", com.vaulthome.app.ui.ModelSwitchText.title(t, t.models[1]))
+        assertEquals("Switch boxa to Big 27B Q2_0?", com.vaulthome.app.ui.ModelSwitchText.title(t, t.models[1]))
         val body = com.vaulthome.app.ui.ModelSwitchText.body(t, t.models[1])
         assertTrue(body.contains("previous model is restored"))
         assertTrue(body.contains("switch big-27b-q2_0"))

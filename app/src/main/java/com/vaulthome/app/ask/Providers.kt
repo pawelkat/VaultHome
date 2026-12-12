@@ -62,6 +62,8 @@ data class Provider(
     val liveModel: ChatModelInfo? = null,
     /** Path-free `llama-server …` line: `launchCommand`, else the comment's `Command:` sentence. */
     val launchCommand: String? = null,
+    /** Device name from devices.json / the built-in registry (display only); null when the registry does not list it. */
+    val deviceName: String? = null,
 ) {
     val isChat: Boolean get() = kind == KIND_CHAT && transport == TRANSPORT_PROXY
 
@@ -72,11 +74,7 @@ data class Provider(
     fun urls(): List<String> = listOf(baseUrl) + listOfNotNull(lanUrl?.takeIf { it != baseUrl })
 
     /** Short host name for badges and the answer header. */
-    val hostLabel: String get() = when (device) {
-        "nitro5" -> "Nitro"
-        "towerx" -> "TowerX"
-        else -> device.replaceFirstChar { it.uppercase() }
-    }
+    val hostLabel: String get() = deviceName?.takeIf { it.isNotBlank() } ?: device
 
     fun hasSkills(wanted: Set<String>): Boolean = skills.containsAll(wanted)
 
@@ -266,7 +264,7 @@ object ProviderRouting {
         suffix: String = TailnetUrls.FALLBACK_SUFFIX,
     ): List<Provider> = devices.filter(DeviceUrls::isChatHost).map { d ->
         val urls = DeviceUrls.resolve(d.id, suffix, d)
-        val title = if (d.id == NITRO_DEVICE) "Nitro chat proxy" else if (d.id == TOWERX_DEVICE) "TowerX chat proxy" else "${d.name} chat proxy"
+        val title = "${d.name.ifBlank { d.id }} chat proxy"
         val id = when (d.id) {
             NITRO_DEVICE -> NITRO_PROVIDER_ID
             TOWERX_DEVICE -> TOWERX_PROVIDER_ID
@@ -278,7 +276,7 @@ object ProviderRouting {
             skills = listOf(Skills.VAULT), endpoint = "${urls.primary}/v1/chat/completions",
             transport = Provider.TRANSPORT_PROXY, scope = Provider.SCOPE_TAILNET, access = Provider.ACCESS_READ_ONLY,
             ready = true, nCtx = null, maxTokensSuggest = null, fromSettings = true, lanUrl = urls.lan,
-            capsSource = CapsSource.Registry, capsAtMs = null, capsStale = false,
+            capsSource = CapsSource.Registry, capsAtMs = null, capsStale = false, deviceName = d.name.ifBlank { null },
         )
     }
 
@@ -296,7 +294,9 @@ object ProviderRouting {
             description = "On-device embedding search only", skills = listOf(Skills.SEARCH), endpoint = "", transport = Provider.TRANSPORT_INDEX,
             scope = Provider.SCOPE_LOCAL, access = Provider.ACCESS_READ_ONLY, ready = true, nCtx = null, maxTokensSuggest = null,
         )
-        return (manifests.values.flatten() + settings).filter { it.device != localDevice || it.kind != Provider.KIND_EMBEDDING } + localGemma
+        val names = registry.associate { it.id to it.name }
+        return ((manifests.values.flatten() + settings).filter { it.device != localDevice || it.kind != Provider.KIND_EMBEDDING } + localGemma)
+            .map { p -> if (p.deviceName == null) names[p.device]?.takeIf { it.isNotBlank() }?.let { p.copy(deviceName = it) } ?: p else p }
     }
 
     fun route(
