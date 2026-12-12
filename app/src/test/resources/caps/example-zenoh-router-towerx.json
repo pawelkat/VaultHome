@@ -1,0 +1,23 @@
+{
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
+  "schemaVersion": 2,
+  "@graph": [
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-zenoh",
+      "@type": "ZenohSession",
+      "hostedOn": {
+        "@id": "https://pawelkat.github.io/vault-ontology/id/towerx",
+        "@type": "Device",
+        "deviceId": "towerx"
+      },
+      "zenohRole": "router",
+      "listenEndpoints": [
+        "tcp/0.0.0.0:7447",
+        "tcp/towerx.tailf52603.ts.net:7447",
+        "tcp/100.79.48.88:7447"
+      ],
+      "connectEndpoints": ["tcp/n910c.tailf52603.ts.net:7447"],
+      "linkedRouters": ["f1baa42"]
+    }
+  ]
+}

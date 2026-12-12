@@ -1,0 +1,633 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+
+# Vault operational ontology, slice 1: provider capabilities.
+# Concepts live under https://pawelkat.github.io/vault-ontology/ns#  (prefix vault:)
+# Instances live under https://pawelkat.github.io/vault-ontology/id/ (prefix vid:)
+# The repo is private, so these IRIs are identifiers only; they need not resolve.
+# Source of the fields: vault notes "Grok Build - Provider caps (Nitro)",
+# "Grok Build - Provider caps and code search (TowerX)", "Koder - VaultHome providers panel"
+# (proposed caps schema v1 on the Zenoh key vault/caps/<device>).
+
+<https://pawelkat.github.io/vault-ontology/ns>
+    a owl:Ontology ;
+    dcterms:title "Vault operational ontology" ;
+    owl:versionInfo "0.1.0" ;
+    owl:imports <https://pawelkat.github.io/vault-ontology/esp32> ;
+    rdfs:comment "Typed concepts for devices, the providers they advertise, models, the vault-events sync topology, and the doorbell/worker protocol. Slice 1: provider capabilities. Slice 2: models, Zenoh routers, the vault-events hub and agents. Slice 3: doorbell workers, requests and callbacks (ontology/doorbell.ttl). Slice 4: ESP32 device kinds (ontology/esp32.ttl) and a per-unit InventoryItem class. Slice 5: a named program at a version (vault:SoftwareRelease) and a live observation of a worker (vault:WorkerSnapshot). A WorkerRuntime is a WorkerSnapshot. It is not a kind of software." .
+
+# ---- Annotation properties that drive JSON generation ----------------------
+
+vault:jsonField a owl:AnnotationProperty ;
+    rdfs:label "JSON field" ;
+    rdfs:comment "Name of the caps-schema JSON field a property is generated into." .
+
+vault:jsonDoc a owl:AnnotationProperty ;
+    rdfs:label "JSON document" ;
+    rdfs:comment "The JSON document a jsonField belongs to. Missing means the caps v2 JSON-LD document on vault/caps/<device>." .
+
+vault:jsonValue a owl:AnnotationProperty ;
+    rdfs:label "JSON value" ;
+    rdfs:comment "The string a named individual takes in the caps-schema JSON." .
+
+vault:liveValue a owl:AnnotationProperty ;
+    rdfs:label "live value" ;
+    rdfs:comment "True when the value is observed at query time and must not be stored as a static fact on an instance." .
+
+vault:liveSource a owl:AnnotationProperty ;
+    rdfs:label "live source" ;
+    rdfs:comment "Where a live value is read from." .
+
+# ---- Classes ---------------------------------------------------------------
+
+vault:Device a owl:Class ;
+    rdfs:label "Device" ;
+    rdfs:comment "A host or a specific physical unit. It links to its vault notes by path, because the notes carry no IRIs yet. Mint one Device IRI per physical unit. A note whose qty is N maps to N IRIs with a numbered suffix by default (vid:esp32-s3-supermini-1 … -5), including qty 1 (`-1`) so inventory units are named consistently. Named hosts keep their unnumbered local names (vid:nitro5). A Device IRI is never a lot or a SKU row." .
+
+vault:InventoryItem a owl:Class ;
+    rdfs:subClassOf vault:Device ;
+    rdfs:label "Inventory item" ;
+    rdfs:comment "A specific physical unit recorded in an inventory note, including units that are not yet a mesh or vault-events node. Not a lot: one IRI per unit. Kept as a subclass so SHACL can require a SAREF device kind on these units without imposing a kind on named hosts (note4c, nitro5, towerx, s24, box). A unit that later joins the mesh keeps this IRI; it does not get a second Device." .
+
+vault:HostedService a owl:Class ;
+    rdfs:label "Hosted service" ;
+    rdfs:comment "Abstract. Something that runs on exactly one Device: a provider, a doorbell worker, a Zenoh router, the hub, an agent, or a model." .
+
+vault:Provider a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "Provider" ;
+    rdfs:comment "A service a device advertises, with skills and typed limits. The JSON field kind is the subclass." .
+
+vault:LlmChatProvider a owl:Class ;
+    rdfs:subClassOf vault:Provider ;
+    rdfs:label "LLM chat provider" ;
+    vault:jsonValue "LlmChatProvider" ;
+    rdfs:comment "A chat model behind a chat proxy (llama-server plus proxy)." .
+
+vault:EmbeddingIndexProvider a owl:Class ;
+    rdfs:subClassOf vault:Provider ;
+    rdfs:label "Embedding index provider" ;
+    vault:jsonValue "EmbeddingIndexProvider" ;
+    rdfs:comment "An embedding search index only. It is not a chat backend." .
+
+[] a owl:AllDisjointClasses ;
+    owl:members ( vault:LlmChatProvider vault:EmbeddingIndexProvider ) .
+
+vault:Skill a owl:Class ;
+    rdfs:label "Skill" ;
+    rdfs:comment "What a provider can be asked to do. Skills carry the tools they expose." .
+
+vault:Tool a owl:Class ;
+    rdfs:label "Tool" ;
+    rdfs:comment "A named tool a skill exposes to the chat model." .
+
+vault:Transport a owl:Class ;
+    rdfs:label "Transport" ;
+    rdfs:comment "How a client talks to a provider." .
+
+vault:Scope a owl:Class ;
+    rdfs:label "Scope" ;
+    rdfs:comment "How far a provider can be reached." .
+
+vault:AccessMode a owl:Class ;
+    rdfs:label "Access mode" ;
+    rdfs:comment "What a provider is allowed to do to the data it serves." .
+
+vault:Service a owl:Class ;
+    rdfs:label "Service" ;
+    rdfs:comment "A process a provider's readiness depends on. Not part of the caps JSON; it explains the ready flag." .
+
+# ---- Named individuals (closed vocabularies of caps schema v1) -------------
+
+vault:VaultSkill a vault:Skill, owl:NamedIndividual ;
+    rdfs:label "vault" ; vault:jsonValue "VaultSkill" ;
+    rdfs:comment "Search and answer from the vault index." ;
+    vault:hasTool vault:vault_search ;
+    vault:requiresService vault:VaultIndex .
+
+vault:CodeSkill a vault:Skill, owl:NamedIndividual ;
+    rdfs:label "code" ; vault:jsonValue "CodeSkill" ;
+    rdfs:comment "Read-only search over git-tracked project files. Gates only the code skill, not the whole provider." ;
+    vault:hasTool vault:code_search, vault:repo_overview, vault:read_file ;
+    vault:requiresService vault:CodeDaemon .
+
+vault:SearchSkill a vault:Skill, owl:NamedIndividual ;
+    rdfs:label "search" ; vault:jsonValue "SearchSkill" ;
+    rdfs:comment "Embedding search only, no chat tools." .
+
+vault:vault_search a vault:Tool, owl:NamedIndividual ; rdfs:label "vault_search" ; vault:jsonValue "vault_search" .
+vault:code_search  a vault:Tool, owl:NamedIndividual ; rdfs:label "code_search"  ; vault:jsonValue "code_search" .
+vault:repo_overview a vault:Tool, owl:NamedIndividual ; rdfs:label "repo_overview" ; vault:jsonValue "repo_overview" .
+vault:read_file    a vault:Tool, owl:NamedIndividual ; rdfs:label "read_file"    ; vault:jsonValue "read_file" .
+
+vault:ChatProxy a vault:Transport, owl:NamedIndividual ;
+    rdfs:label "chat proxy" ; vault:jsonValue "ChatProxy" ;
+    rdfs:comment "OpenAI-style POST /v1/chat/completions through the host's chat proxy." .
+
+vault:LocalIndex a vault:Transport, owl:NamedIndividual ;
+    rdfs:label "local index" ; vault:jsonValue "LocalIndex" ;
+    rdfs:comment "An index read in process or on the same host; there is no endpoint URL." .
+
+vault:Tailnet a vault:Scope, owl:NamedIndividual ; rdfs:label "tailnet" ; vault:jsonValue "Tailnet" .
+vault:Local   a vault:Scope, owl:NamedIndividual ; rdfs:label "local"   ; vault:jsonValue "Local" .
+
+vault:ReadOnly a vault:AccessMode, owl:NamedIndividual ; rdfs:label "read-only" ; vault:jsonValue "ReadOnly" .
+
+vault:LlamaServer a vault:Service, owl:NamedIndividual ;
+    rdfs:label "llama-server" ; vault:jsonValue "LlamaServer" ;
+    rdfs:comment "Readiness of an LLM chat provider follows llama-server. On nitro5 it is stopped 23:00-07:00 local." .
+vault:VaultIndex a vault:Service, owl:NamedIndividual ;
+    rdfs:label "vault index" ; vault:jsonValue "VaultIndex" ; rdfs:comment "vault-searchd over the vault." .
+vault:CodeDaemon a vault:Service, owl:NamedIndividual ;
+    rdfs:label "code daemon" ; vault:jsonValue "CodeDaemon" ; rdfs:comment "Read-only code index over git-tracked ~/projects." .
+
+# ---- Object properties -----------------------------------------------------
+
+vault:hostedOn a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "hosted on" ; rdfs:domain vault:HostedService ; rdfs:range vault:Device ;
+    vault:jsonField "hostedOn" ;
+    rdfs:comment "The device a service runs on. In caps v2 this is the provider's hostedOn object (@id plus deviceId)." .
+
+vault:providesSkill a owl:ObjectProperty ;
+    rdfs:label "provides skill" ; rdfs:domain vault:Provider ; rdfs:range vault:Skill ;
+    vault:jsonField "providesSkill" ;
+    rdfs:comment "A skill the provider advertises. Hosts advertise only skills they can serve." .
+
+vault:hasTool a owl:ObjectProperty ;
+    rdfs:label "has tool" ; rdfs:domain vault:Skill ; rdfs:range vault:Tool ;
+    rdfs:comment "Tool exposed by a skill. Caps v2 does not repeat tools on the provider; clients derive them from the advertised skills." .
+
+vault:requiresService a owl:ObjectProperty ;
+    rdfs:label "requires service" ; rdfs:range vault:Service ;
+    vault:jsonField "requiresService" ;
+    rdfs:comment "Service whose state the ready flag follows. Used on skills and on providers. Caps v2 lists it on the provider (an LLM chat provider includes LlamaServer)." .
+
+vault:transport a owl:ObjectProperty ;
+    rdfs:label "transport" ; rdfs:domain vault:Provider ; rdfs:range vault:Transport ;
+    vault:jsonField "transport" .
+
+vault:scope a owl:ObjectProperty ;
+    rdfs:label "scope" ; rdfs:domain vault:Provider ; rdfs:range vault:Scope ;
+    vault:jsonField "scope" .
+
+vault:accessMode a owl:ObjectProperty ;
+    rdfs:label "access mode" ; rdfs:domain vault:Provider ; rdfs:range vault:AccessMode ;
+    vault:jsonField "accessMode" .
+
+# ---- Datatype properties ---------------------------------------------------
+
+vault:deviceId a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "device id" ; rdfs:domain vault:Device ; rdfs:range xsd:string ;
+    rdfs:comment "Short stable host id (for example nitro5, towerx, s24, box, note4c). For a vault-events agent it is the device id, and the suffix of the Zenoh keys vault/presence/<id> and vault/caps/<id>." .
+
+vault:endpointUrl a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "endpoint URL" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:anyURI ;
+    vault:jsonField "endpointUrl" ;
+    rdfs:comment "Chat completions URL. Absent for a local index; the JSON then carries the literal local." .
+
+vault:ready a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "ready" ; rdfs:domain vault:Provider ; rdfs:range xsd:boolean ;
+    vault:jsonField "ready" ; vault:liveValue true ;
+    vault:liveSource "Probe of the services the provider requires (llama-server; vault index for the vault skill; code daemon for the code skill)." ;
+    rdfs:comment "Live flag. Never a static true. Not stored on instances; present in a snapshot of the live state." .
+
+vault:nCtx a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "context window" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:positiveInteger ;
+    vault:jsonField "nCtx" ; vault:liveValue true ;
+    vault:liveSource "llama-server GET /props, or the endpoint and field this build actually uses (to be recorded)." ;
+    rdfs:comment "Context size in tokens, read live at serve time. Omit the key in caps v2 when it does not apply or could not be read." .
+
+vault:maxTokensSuggest a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "suggested max tokens" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:positiveInteger ;
+    vault:jsonField "maxTokensSuggest" ; vault:liveValue true ;
+    rdfs:comment "Conservative max_tokens suggestion for VaultHome, derived from nCtx by the recorded formula. Omit the key in caps v2 when it does not apply (no JSON null padding)." .
+
+vault:maxTokensFormula a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "max tokens formula" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:string ;
+    rdfs:comment "Free-text record of the formula behind maxTokensSuggest (for example n_ctx minus a reserved prompt budget). Ontology only: it has no JSON field." .
+
+vault:codeRoot a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "code root" ; rdfs:domain vault:Provider ; rdfs:range xsd:string ;
+    vault:jsonField "codeRoot" ;
+    rdfs:comment "Absolute directory the code skill is jailed to, for example /home/pawel/projects. Only for providers with the code skill; omit the key otherwise." .
+
+# rdfs:label and rdfs:comment on a Provider generate the caps v2 JSON keys label and comment.
+
+# =============================================================================
+# Slice 2: devices, models, Zenoh routers, the vault-events hub and agents
+# Sources: app_settings/VaultEvents/endpoints.json, VaultHome SharedEndpoints.kt
+# (DEFAULT_ROUTERS, connectList), VaultSearch crates/vault-events README (hub, agent),
+# vault notes "Vault Event Sync Architecture", "llama.cpp Nitro", "llama.cpp TowerX",
+# "VaultSearch reproduce", "VaultHome", and the Inventory / host notes.
+# =============================================================================
+
+# ---- Device additions ------------------------------------------------------
+
+vault:tailnetName a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "tailnet name" ; rdfs:domain vault:Device ; rdfs:range xsd:string ;
+    vault:jsonField "tailnetName" ; vault:jsonDoc "app_settings/VaultEvents/endpoints.json" ;
+    rdfs:comment "MagicDNS name on the tailnet (for example n910c.tailf52603.ts.net). It is not always the host name: note4c is n910c." .
+
+
+vault:canHostRouter a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "can host a router" ; rdfs:domain vault:Device ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when the device can run a Zenoh router (for example VaultHome router mode on the S24 Ultra) even if it is not running one now. A true value does not imply a ZenohRouter instance." .
+
+vault:vaultNote a owl:DatatypeProperty ;
+    rdfs:label "vault note" ; rdfs:domain vault:Device ; rdfs:range xsd:string ;
+    rdfs:comment "Vault-relative path of a note about this device (Inventory/..., Notes/...). A path, not an IRI, until the notes get IRIs in their frontmatter." .
+
+# ---- Models ----------------------------------------------------------------
+
+vault:Model a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "Model" ;
+    rdfs:comment "A model's weights as installed on one Device. The same published model on two devices is two instances." .
+
+vault:ChatModel a owl:Class ;
+    rdfs:subClassOf vault:Model ; rdfs:label "Chat model" ;
+    rdfs:comment "A chat LLM (GGUF served by llama-server)." .
+
+vault:EmbeddingModel a owl:Class ;
+    rdfs:subClassOf vault:Model ; rdfs:label "Embedding model" ;
+    rdfs:comment "A text embedder behind a vault index." .
+
+[] a owl:AllDisjointClasses ; owl:members ( vault:ChatModel vault:EmbeddingModel ) .
+
+vault:servesModel a owl:ObjectProperty ;
+    rdfs:label "serves model" ; rdfs:domain vault:Provider ; rdfs:range vault:Model ;
+    owl:inverseOf vault:servedBy ;
+    vault:jsonField "servesModel" ;
+    rdfs:comment "The model behind a provider. The model must run on the provider's device. Optional in caps v2." .
+
+vault:servedBy a owl:ObjectProperty ;
+    rdfs:label "served by" ; rdfs:domain vault:Model ; rdfs:range vault:Provider ;
+    owl:inverseOf vault:servesModel ;
+    rdfs:comment "Provider that serves the model. A model can be installed without any provider advertising it." .
+
+vault:availableModel a owl:ObjectProperty ;
+    rdfs:label "available model" ; rdfs:domain vault:Provider ; rdfs:range vault:ChatModel ;
+    vault:jsonField "availableModel" ;
+    rdfs:comment "A chat model on the provider's device that the host may serve (the LlamaSwitch allowlist). Not functional: a provider may list many. Optional in caps v2. Distinct from servesModel, which is the model loaded now. Omit the key when the allowlist is not advertised." .
+
+vault:launchCommand a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "launch command" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:string ;
+    vault:jsonField "launchCommand" ;
+    rdfs:comment "Path-free command line of the llama-server process behind the provider now, for display (for example llama-server -ngl 99 -c 16384 --parallel 1). The binary basename plus public flags only: no directories, model or config paths, --host, --port or secrets. A live value; omit the key when the process cannot be read. Consumers must not run it." .
+
+vault:modelId a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "model id" ; rdfs:domain vault:ChatModel ; rdfs:range xsd:string ;
+    vault:jsonField "modelId" ;
+    rdfs:comment "The host allowlist id of a chat model (the LlamaSwitch models.toml id, used as the doorbell body switch <modelId>). Lowercase letters, digits, dot, underscore and hyphen, at most 64 bytes, no path. The model IRI is id/<deviceId>-<modelId>." .
+
+vault:modelFamily a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "model family" ; rdfs:domain vault:Model ; rdfs:range xsd:string ;
+    vault:jsonField "modelFamily" ;
+    rdfs:comment "For example Qwen3.5, EmbeddingGemma 2. Optional on a live caps ChatModel node when the family is not recorded." .
+
+vault:parameterSize a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "parameter size" ; rdfs:domain vault:Model ; rdfs:range xsd:string ;
+    vault:jsonField "parameterSize" ;
+    rdfs:comment "Size label as the vault notes write it: 4B, 9B, 270M. A label, not a count." .
+
+vault:quantization a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "quantization" ; rdfs:domain vault:Model ; rdfs:range xsd:string ;
+    vault:jsonField "quantization" ;
+    rdfs:comment "Quantization label (Q4_K_M, Q5_K_M), or FP32 when the weights run unquantized." .
+
+vault:fileFormat a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "file format" ; rdfs:domain vault:Model ; rdfs:range xsd:string ;
+    vault:jsonField "fileFormat" ;
+    rdfs:comment "GGUF or litertlm." .
+
+vault:fileName a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "file name" ; rdfs:domain vault:Model ; rdfs:range xsd:string ;
+    vault:jsonField "fileName" ;
+    rdfs:comment "Weights file name on the host, without a directory." .
+
+vault:fileSizeBytes a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "file size in bytes" ; rdfs:domain vault:Model ; rdfs:range xsd:positiveInteger ;
+    vault:jsonField "fileSizeBytes" .
+
+vault:huggingFaceRepo a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "Hugging Face repo" ; rdfs:domain vault:Model ; rdfs:range xsd:string ;
+    vault:jsonField "huggingFaceRepo" ;
+    rdfs:comment "owner/name of the repo the weights came from, when a note records it." .
+
+vault:configuredContext a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "configured context" ; rdfs:domain vault:ChatModel ; rdfs:range xsd:positiveInteger ;
+    vault:jsonField "configuredContext" ;
+    rdfs:comment "Context size the host starts the model with (llama-server -c). A static launch setting. It is not the live n_ctx, which a provider reads from llama-server." .
+
+vault:embeddingDim a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "embedding dimension" ; rdfs:domain vault:EmbeddingModel ; rdfs:range xsd:positiveInteger ;
+    rdfs:comment "Vector length the index stores (768 on desktop, 256 in VaultHome)." .
+
+# ---- Zenoh routers ---------------------------------------------------------
+
+vault:ZenohRouter a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "Zenoh router" ;
+    rdfs:comment "A Zenoh process in router mode. Dialable means other devices can open a connection to it; a non-dialable router only dials out." .
+
+vault:locator a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "locator" ; rdfs:domain vault:ZenohRouter ; rdfs:range xsd:string ;
+    vault:jsonField "endpoint" ; vault:jsonDoc "app_settings/VaultEvents/endpoints.json" ;
+    rdfs:comment "Zenoh locator others dial, proto/host:port (tcp/n910c.tailf52603.ts.net:7447). Present exactly when the router is dialable." .
+
+vault:listenLocator a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "listen locator" ; rdfs:domain vault:ZenohRouter ; rdfs:range xsd:string ;
+    rdfs:comment "What the router binds, for example tcp/0.0.0.0:7447. Reachable from outside only when the router is dialable." .
+
+vault:port a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "port" ; rdfs:domain vault:ZenohRouter ; rdfs:range xsd:positiveInteger ;
+    rdfs:comment "Port of the locator. Redundant with the locator and checked against it." .
+
+vault:dialable a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "dialable" ; rdfs:domain vault:ZenohRouter ; rdfs:range xsd:boolean ;
+    vault:jsonField "dialable" ; vault:jsonDoc "app_settings/VaultEvents/endpoints.json" ;
+    rdfs:comment "True when other devices can connect in. The box hub router is false (outbound only)." .
+
+vault:zenohVersion a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "Zenoh version" ; rdfs:domain vault:ZenohRouter ; rdfs:range xsd:string ;
+    rdfs:comment "zenohd release, for example 1.10.2." .
+
+vault:zenohId a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "Zenoh ID" ; rdfs:domain vault:ZenohRouter ; rdfs:range xsd:string ;
+    rdfs:comment "Fixed router ZID (32 hex digits), when one is pinned with --id. An identifier, not a secret." .
+
+# ---- Link modes and link sources ------------------------------------------
+
+vault:LinkMode a owl:Class ;
+    rdfs:label "Link mode" ;
+    rdfs:comment "How a device joins the Zenoh network." .
+
+vault:Client a vault:LinkMode, owl:NamedIndividual ;
+    rdfs:label "client" ; vault:jsonValue "client" ;
+    rdfs:comment "Dials routers, listens on nothing. A client uses one router link at a time; the connect list is failover order." .
+vault:Peer a vault:LinkMode, owl:NamedIndividual ; rdfs:label "peer" ; vault:jsonValue "peer" .
+vault:RouterMode a vault:LinkMode, owl:NamedIndividual ; rdfs:label "router" ; vault:jsonValue "router" .
+
+vault:LinkSource a owl:Class ;
+    rdfs:label "Link source" ;
+    rdfs:comment "Where a dial entry comes from. VaultHome dials its Settings list first, then appends routers from the shared vault list." .
+
+vault:SourceSettings a vault:LinkSource, owl:NamedIndividual ;
+    rdfs:label "settings" ; rdfs:comment "The device's own connect list (VaultHome Settings, or --connect / config.env)." .
+vault:SourceVault a vault:LinkSource, owl:NamedIndividual ;
+    rdfs:label "vault" ; rdfs:comment "Appended from app_settings/VaultEvents/endpoints.json (VaultHome Use shared endpoint list)." .
+vault:SourceDefault a vault:LinkSource, owl:NamedIndividual ;
+    rdfs:label "app default" ; rdfs:comment "Built-in default of the app (VaultHome DEFAULT_CONNECT_LIST), user-editable." .
+
+vault:RouterLink a owl:Class ;
+    rdfs:label "Router link" ;
+    rdfs:comment "One entry of an ordered connect list: an agent or hub should dial this router, at this rank. A reified link, because RDF has no order." .
+
+vault:hasLink a owl:ObjectProperty ;
+    rdfs:label "has link" ; rdfs:range vault:RouterLink ;
+    rdfs:comment "Connect-list entry of an agent or of the hub." .
+
+vault:linksTo a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "links to" ; rdfs:domain vault:RouterLink ; rdfs:range vault:ZenohRouter .
+
+vault:rank a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "rank" ; rdfs:domain vault:RouterLink ; rdfs:range xsd:positiveInteger ;
+    rdfs:comment "1 is dialed first; later ranks are failover. Unique per owner." .
+
+vault:linkSource a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "link source" ; rdfs:domain vault:RouterLink ; rdfs:range vault:LinkSource .
+
+vault:dialLocator a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "dial locator" ; rdfs:domain vault:RouterLink ; rdfs:range xsd:string ;
+    rdfs:comment "Locator actually dialed, when it is not the router's public locator (the box agent dials its own hub at tcp/127.0.0.1:7447)." .
+
+# ---- Hub and agents --------------------------------------------------------
+
+vault:VaultEventsHub a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "vault-events hub" ;
+    rdfs:comment "Stores the latest event of each vault path (plus tombstones) and answers catch-up queries. It embeds a Zenoh router and dials out to the connect list." .
+
+vault:embedsRouter a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "embeds router" ; rdfs:domain vault:VaultEventsHub ; rdfs:range vault:ZenohRouter ;
+    rdfs:comment "The router inside the hub process (mode router, multicast scouting off)." .
+
+vault:keepsTombstones a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "keeps tombstones" ; rdfs:domain vault:VaultEventsHub ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when deletes stay in hub storage (stage 1: indefinitely)." .
+
+vault:Clock a owl:Class ;
+    rdfs:label "Version clock" ;
+    rdfs:comment "How note versions are ordered." .
+
+vault:PerNoteLamport a vault:Clock, owl:NamedIndividual ;
+    rdfs:label "per-note Lamport counter" ;
+    rdfs:comment "Each note has a counter starting at 1. A device that last saw n publishes n + 1. Ties break by timestamp, live over tombstone, origin, then SHA-256." .
+
+vault:versionClock a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "version clock" ; rdfs:domain vault:VaultEventsHub ; rdfs:range vault:Clock .
+
+vault:VaultEventsAgent a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "vault-events agent" ;
+    rdfs:comment "Publishes local vault edits and applies incoming ones on one device. On the phone it is the VaultHome app." .
+
+vault:linkMode a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "link mode" ; rdfs:domain vault:VaultEventsAgent ; rdfs:range vault:LinkMode ;
+    vault:jsonField "mode" ; vault:jsonDoc "app_settings/VaultEvents/endpoints.json" ;
+    rdfs:comment "Zenoh session mode of the agent." .
+
+vault:app a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "app" ; rdfs:domain vault:VaultEventsAgent ; rdfs:range xsd:string ;
+    vault:jsonField "app" ; vault:jsonDoc "app_settings/VaultEvents/endpoints.json" ;
+    rdfs:comment "Application that runs the agent when it is not the vault-events CLI (VaultHome)." .
+
+vault:usesSharedEndpoints a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "uses shared endpoints" ; rdfs:domain vault:VaultEventsAgent ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when the agent appends the routers of the shared vault list after its own list (VaultHome switch, on by default)." .
+
+# ---- Software releases (static) and live snapshots -------------------------
+# A program at a version is static (instances/software.ttl). A worker's target is
+# vault:targetRelease in doorbell.ttl (workers.ttl only). What the process is
+# actually running is a live snapshot in caps, linked with vault:runsRelease.
+# WorkerRuntime stays a valid caps @type. It is a WorkerSnapshot, not a subclass
+# of Software. The caps document helper schemaVersion (const 2, context null) is
+# the format version of the whole document. It is not a predicate on a Snapshot
+# and it is not a software version.
+
+vault:Software a owl:Class ;
+    rdfs:label "Software" ;
+    rdfs:seeAlso <https://schema.org/SoftwareApplication> , <http://usefulinc.com/ns/doap#Project> ;
+    rdfs:comment "A named program, such as the grok CLI or vault-events. Static. Aligns with schema.org SoftwareApplication and a DOAP project. Not a live observation and not a Device." .
+
+vault:SoftwareRelease a owl:Class ;
+    rdfs:label "Software release" ;
+    rdfs:seeAlso <https://schema.org/softwareVersion> , <http://usefulinc.com/ns/doap#Version> ;
+    rdfs:comment "One named program at one version. IRI vid:release-<name>-<version>, for example vid:release-grok-cli-1.0.106. The parenthetical build hash from grok --version is not part of the IRI. Static. Aligns with schema.org softwareVersion and DOAP Version." .
+
+vault:releaseOf a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "release of" ; rdfs:domain vault:SoftwareRelease ; rdfs:range vault:Software ;
+    rdfs:comment "The program this release is a version of." .
+
+vault:softwareVersion a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "software version" ; rdfs:domain vault:SoftwareRelease ; rdfs:range xsd:string ;
+    rdfs:comment "The version string in the release IRI, for example 1.0.106. Not the caps document format version." .
+
+vault:revision a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "revision" ; rdfs:domain vault:SoftwareRelease ; rdfs:range xsd:string ;
+    rdfs:seeAlso <http://usefulinc.com/ns/doap#revision> ;
+    rdfs:comment "Optional DOAP revision, such as a git commit, when that commit is the release identity. Omit a build hash that changes without changing the version." .
+
+vault:Snapshot a owl:Class ;
+    rdfs:label "Snapshot" ;
+    rdfs:seeAlso <http://www.w3.org/ns/sosa/Observation> , <http://www.w3.org/ns/prov#Entity> ;
+    rdfs:comment "A live observation at one time. Aligns with a SOSA Observation or a PROV Entity. snapshotOf says what was observed, observedAt when, publishedOn which device published it. Subclasses include WorkerSnapshot. Provider readiness, worker status and presence are the same kind of observation; they keep their existing classes. The caps helper schemaVersion remains the document format version and is not a property of this class." .
+
+vault:snapshotOf a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "snapshot of" ; rdfs:domain vault:Snapshot ;
+    vault:jsonField "snapshotOf" ;
+    rdfs:comment "What this snapshot observes. On a worker snapshot this is the Worker IRI, the same IRI as runtimeOf." .
+
+vault:observedAt a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "observed at" ; rdfs:domain vault:Snapshot ; rdfs:range xsd:dateTime ;
+    vault:jsonField "observedAt" ; vault:liveValue true ;
+    vault:liveSource "The clock of the process when it built the snapshot node." ;
+    rdfs:comment "When this snapshot was taken, xsd:dateTime. Required on a WorkerSnapshot node. Optional on a WorkerRuntime node so documents published before this term stay valid. Omit when unknown; never JSON null." .
+
+vault:publishedOn a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "published on" ; rdfs:domain vault:Snapshot ; rdfs:range vault:Device ;
+    vault:jsonField "publishedOn" ;
+    rdfs:comment "The device that published this snapshot. Omit when unknown." .
+
+vault:WorkerSnapshot a owl:Class ;
+    rdfs:subClassOf vault:Snapshot ;
+    rdfs:label "Worker snapshot" ;
+    vault:jsonValue "WorkerSnapshot" ;
+    rdfs:comment "Live observation of one doorbell worker: the settings it is running with and the releases it was seen running. IRI vid:worker-<workerId>-runtime, the same node as WorkerRuntime. Not a program description." .
+
+vault:runsRelease a owl:ObjectProperty ;
+    rdfs:label "runs release" ; rdfs:domain vault:WorkerSnapshot ; rdfs:range vault:SoftwareRelease ;
+    vault:jsonField "runsRelease" ; vault:liveValue true ;
+    vault:liveSource "GrokCli: the first line of grok --version at startup and again when that binary's path, mtime or size changes. Unreadable output is omitted. The notes-only worker publishes the same node through doorbell-settings --json." ;
+    rdfs:comment "A SoftwareRelease this worker was observed running. Repeat for each program (grok and vault-events are different releases). Omit the key when unknown. Do not send an empty array." .
+
+# ---- Worker runtime settings (caps v2, additive and optional) --------------
+# What a doorbell worker DOES run with, reported live in the caps v2 document on
+# vault/caps/<device>, next to the Provider nodes. The static registry (instances/workers.ttl,
+# vault:requiresSetting and vault:targetRelease in doorbell.ttl) says what it SHOULD run with.
+# One node per worker on that device, linked to the Worker IRI. Every field is optional except
+# runtimeOf and workerId. A WorkerSnapshot node also requires observedAt. Omit an unknown value;
+# never JSON null. Never put a secret here: only the settings listed below, as the effective
+# values the process parsed.
+# A device that runs no search provider may publish a caps document with only these nodes.
+# @type WorkerRuntime remains valid. @type WorkerSnapshot is the same node with observedAt required.
+
+vault:WorkerRuntime a owl:Class ;
+    rdfs:subClassOf vault:WorkerSnapshot ;
+    rdfs:label "Worker runtime" ;
+    vault:jsonValue "WorkerRuntime" ;
+    rdfs:comment "Caps wire name kept so documents published before WorkerSnapshot stay valid. A WorkerRuntime is a WorkerSnapshot of one doorbell worker (see vault:Worker in doorbell.ttl). It is not a subclass of Software or SoftwareRelease. Published inside the caps v2 @graph of the device that hosts it. Compare vault:requiresSetting and vault:targetRelease in instances/workers.ttl with this node. The IRI is vid:worker-<workerId>-runtime." .
+
+vault:reportsSetting a owl:AnnotationProperty ;
+    rdfs:label "reports setting" ;
+    rdfs:comment "On a runtime property: the config key (as in vault:settingName) whose effective value the property reports. A checker joins vault:requiresSetting to the runtime value through this annotation and compares them as strings." .
+
+vault:runtimeOf a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "runtime of" ; rdfs:domain vault:WorkerRuntime ; rdfs:range vault:Worker ;
+    vault:jsonField "runtimeOf" ;
+    rdfs:comment "The Worker this runtime node describes, by IRI: vid:worker-<workerId>. The Worker node itself is not repeated in the caps document." .
+
+vault:binaryVersion a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "binary version" ; rdfs:domain vault:WorkerRuntime ; rdfs:range xsd:string ;
+    vault:jsonField "binaryVersion" ; vault:liveValue true ;
+    vault:liveSource "The doorbell process build string, the same one it publishes on vault/presence/<device> (for example vault-events 0.1.0+5cc72be)." ;
+    rdfs:comment "Build string of the binary that hosts the worker: name, semantic version and +short git commit." .
+
+vault:gitCommit a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "git commit" ; rdfs:domain vault:WorkerRuntime ; rdfs:range xsd:string ;
+    vault:jsonField "gitCommit" ; vault:liveValue true ;
+    vault:liveSource "Build-time git commit of the VaultSearch checkout (the sha in binaryVersion, in full or short form)." ;
+    rdfs:comment "Lower-case hex commit of the code the binary was built from, 7 to 40 characters." .
+
+vault:ontologyVersion a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "ontology version" ; rdfs:domain vault:WorkerRuntime ; rdfs:range xsd:string ;
+    vault:jsonField "ontologyVersion" ; vault:liveValue true ;
+    vault:liveSource "Embedded copy of the vault-ontology schemas (crates/vault-doorbell/schema): owl:versionInfo of the ontology plus +<short sha of the vault-ontology commit they were copied from>." ;
+    rdfs:comment "Which ontology the binary was built against, as MAJOR.MINOR.PATCH with an optional +commit, for example 0.1.0+77eacfa. The +commit part is what tells a stale bundle apart, because owl:versionInfo changes rarely." .
+
+vault:outputMode a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "output mode" ; rdfs:domain vault:WorkerRuntime ; rdfs:range xsd:string ;
+    vault:jsonField "outputMode" ; vault:liveValue true ;
+    vault:liveSource "Effective VAULT_DOORBELL_GROK_OUTPUT (default stream-json)." ;
+    vault:reportsSetting "VAULT_DOORBELL_GROK_OUTPUT" ;
+    rdfs:comment "GrokCli only. How grok output is read: stream-json (its result line marks a finished run) or plain." .
+
+vault:diagMode a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "diagnostics mode" ; rdfs:domain vault:WorkerRuntime ; rdfs:range xsd:string ;
+    vault:jsonField "diagMode" ; vault:liveValue true ;
+    vault:liveSource "Effective VAULT_DOORBELL_GROK_DIAG at start: 1, pong, or off when unset." ;
+    vault:reportsSetting "VAULT_DOORBELL_GROK_DIAG" ;
+    rdfs:comment "GrokCli only. Startup diagnostics: 1 logs the environment, DNS and HTTPS checks; pong also runs one real grok job; off when the key is unset or has any other value. Reported as off rather than omitted so that a missing required diagnostics setting is a mismatch, not an unknown." .
+
+vault:finishGraceSecs a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "finish grace seconds" ; rdfs:domain vault:WorkerRuntime ; rdfs:range xsd:positiveInteger ;
+    vault:jsonField "finishGraceSecs" ; vault:liveValue true ;
+    vault:liveSource "Effective VAULT_DOORBELL_GROK_FINISH_GRACE_SECS, 1 to 3600 (default 20)." ;
+    vault:reportsSetting "VAULT_DOORBELL_GROK_FINISH_GRACE_SECS" ;
+    rdfs:comment "GrokCli only. How many seconds grok may take to exit after its stream-json result line before the worker finishes the run with that answer and kills the process group." .
+
+vault:permissionMode a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "permission mode" ; rdfs:domain vault:WorkerRuntime ; rdfs:range xsd:string ;
+    vault:jsonField "permissionMode" ; vault:liveValue true ;
+    vault:liveSource "Effective VAULT_DOORBELL_GROK_PERMISSION_MODE (default restricted)." ;
+    vault:reportsSetting "VAULT_DOORBELL_GROK_PERMISSION_MODE" ;
+    rdfs:comment "GrokCli only. restricted or full. Applies to approved runs from trusted senders only. Lets a checker test the worker's trust level." .
+
+vault:trustedSenders a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "trusted senders" ; rdfs:domain vault:WorkerRuntime ; rdfs:range xsd:string ;
+    vault:jsonField "trustedSenders" ; vault:liveValue true ;
+    vault:liveSource "Effective VAULT_DOORBELL_GROK_TRUSTED_SENDERS after defaults: koder when the key is unset, the empty string when it is set and empty." ;
+    vault:reportsSetting "VAULT_DOORBELL_GROK_TRUSTED_SENDERS" ;
+    rdfs:comment "GrokCli only. Comma-separated actor ids (lower-case kebab, no spaces) that may use the approved turn budget, written like the config value. The empty string means no sender is trusted (read-only). A string rather than an array on purpose: an empty array would vanish in RDF and could not be told apart from an unknown value. Omit the key only when unknown." .
+
+# ---- Live Zenoh session (caps v2) ------------------------------------------
+# One node per device inside vault/caps/<device>, next to Provider and WorkerRuntime.
+# The session is the device's, shared by every worker, so it is not copied onto
+# WorkerRuntime. The static topology (vault:VaultEventsAgent, vault:ZenohRouter,
+# vault:RouterLink) stays the intended wiring. This node is what the process is
+# doing right now. Unknown values are omitted; an empty JSON array means none.
+# An empty array vanishes in RDF, same as any empty set. The JSON schema is what
+# keeps "none" distinct from "unknown".
+
+vault:ZenohSession a owl:Class ;
+    rdfs:label "Zenoh session" ;
+    vault:jsonValue "ZenohSession" ;
+    rdfs:comment "Live Zenoh session of one device, published in the caps v2 @graph. IRI vid:<device>-zenoh. One node per device." .
+
+vault:zenohRole a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "Zenoh role" ; rdfs:domain vault:ZenohSession ; rdfs:range xsd:string ;
+    vault:jsonField "zenohRole" ; vault:liveValue true ;
+    vault:liveSource "The Zenoh mode the process opened: client, peer, or router." ;
+    rdfs:comment "client dials and does not listen. peer may listen and dial. router listens and may dial other routers. The same three strings as vault:jsonValue of vault:Client, vault:Peer and vault:RouterMode. A string, not an IRI, so a caps consumer can read it without expanding those individuals." .
+
+vault:listenEndpoint a owl:DatatypeProperty ;
+    rdfs:label "listen endpoint" ; rdfs:domain vault:ZenohSession ; rdfs:range xsd:string ;
+    vault:jsonField "listenEndpoints" ; vault:liveValue true ;
+    vault:liveSource "The process's configured Zenoh listen list. A wildcard bind (0.0.0.0, *, or [::]) also lists the tailnet locators for that port when the host can read them. Loopback is not added." ;
+    rdfs:comment "One Zenoh locator this session binds or can be dialed on, proto/host:port. Repeated. The JSON array is empty when it listens on nothing." .
+
+vault:connectEndpoint a owl:DatatypeProperty ;
+    rdfs:label "connect endpoint" ; rdfs:domain vault:ZenohSession ; rdfs:range xsd:string ;
+    vault:jsonField "connectEndpoints" ; vault:liveValue true ;
+    vault:liveSource "The process's configured Zenoh connect list, in the order it dials." ;
+    rdfs:comment "One Zenoh locator this session is configured to dial, proto/host:port. Repeated. The JSON array is empty when it dials nobody. This is the configured list, not the routers linked right now." .
+
+vault:linkedRouter a owl:DatatypeProperty ;
+    rdfs:label "linked router" ; rdfs:domain vault:ZenohSession ; rdfs:range xsd:string ;
+    vault:jsonField "linkedRouters" ; vault:liveValue true ;
+    vault:liveSource "session.info().routers_zid() when vault/caps/<device> is queried. Zenoh's Display form: lower-case hex with leading zeros dropped." ;
+    rdfs:comment "Zenoh ID of a router this session is connected to right now. Repeated. Not a configured dial locator, and shorter than a pinned vault:zenohId when Display drops leading zeros. The JSON array is empty when none are linked." .
