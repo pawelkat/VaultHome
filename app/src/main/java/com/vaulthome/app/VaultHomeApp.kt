@@ -100,6 +100,8 @@ class AppGraph(app: Application) {
     )
 
     init {
+        // Agent chat fallback: read Agents/Results/YYYY-MM/<id>.md from the synced vault (read-only).
+        com.vaulthome.app.ask.AgentChatMonitor.resultReader = { rel -> reader.findByPath(rel)?.let { reader.readText(it.uri) } }
         com.vaulthome.app.ask.ProviderMonitor.bind(
             store = com.vaulthome.app.ask.PrefsCapsStore(app),
             http = com.vaulthome.app.ask.UrlCapsHttp,

@@ -49,8 +49,8 @@ class AskSettingsTest {
     }
 
     @Test fun topBarBadgeLabels() {
-        assertEquals("Remote · Nitro", AskBadge.label(AskTarget.Remote))
+        assertEquals("Remote · none available", AskBadge.label(AskTarget.Remote))
         assertEquals("Local · on-device", AskBadge.label(AskTarget.Local))
-        assertEquals("Remote · Nitro", AskBadge.label(AskSettings().target))
+        assertEquals("Remote · none available", AskBadge.label(AskSettings().target))
     }
 }

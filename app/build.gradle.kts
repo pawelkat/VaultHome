@@ -114,24 +114,17 @@ dependencies {
 // (same idea as VaultSearch's cargo-ndk output — not committed). Fail debug packaging if
 // it is missing, and again after the APK is built so a stale intermediates tree cannot
 // ship an APK without it.
-val vaultGraphMemOnly = providers.gradleProperty("vaultGraphMemOnly").orNull == "true"
-
 afterEvaluate {
 tasks.named("packageDebug").configure {
     val jniDir = file("src/debug/jniLibs/arm64-v8a")
-    val requiredJni = buildList {
-        add(file("$jniDir/libvault_graph.so"))
-        if (!vaultGraphMemOnly) {
-            add(file("$jniDir/libvault_graph_mem.so"))
-            add(file("$jniDir/libc++_shared.so"))
-        }
-    }
+    // In-memory Oxigraph only: one library, libvault_graph.so.
+    val requiredJni = listOf(file("$jniDir/libvault_graph.so"))
     doFirst {
         val missingJni = requiredJni.filter { !it.isFile }
         if (missingJni.isNotEmpty()) {
             throw GradleException(
                 "Missing ${missingJni.joinToString { it.path }} — a debug APK would ship without Oxigraph. " +
-                    "From the VaultHome repo run: tools/build-vault-graph.sh both"
+                    "From the VaultHome repo run: tools/build-vault-graph.sh"
             )
         }
     }
@@ -143,13 +136,11 @@ tasks.named("packageDebug").configure {
             commandLine("unzip", "-Z1", apk.absolutePath)
         }.standardOutput.asText.get()
         val names = listing.lines().toSet()
-        val required = buildList {
-            add("lib/arm64-v8a/libvault_graph.so")
-            add("lib/arm64-v8a/libjnidispatch.so")
-            if (!vaultGraphMemOnly) {
-                add("lib/arm64-v8a/libvault_graph_mem.so")
-                add("lib/arm64-v8a/libc++_shared.so")
-            }
+        val required = listOf("lib/arm64-v8a/libvault_graph.so", "lib/arm64-v8a/libjnidispatch.so")
+        // In-memory Oxigraph only: a leftover on-disk build (and its libc++_shared.so) must not ship.
+        val forbidden = listOf("lib/arm64-v8a/libc++_shared.so", "lib/arm64-v8a/libvault_graph_mem.so").filter { it in names }
+        if (forbidden.isNotEmpty()) {
+            throw GradleException("Debug APK contains ${forbidden.joinToString()}; remove them from src/debug/jniLibs (in-memory Oxigraph only).")
         }
         val missing = required.filter { it !in names }
         if (missing.isNotEmpty()) {

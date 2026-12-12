@@ -24,6 +24,8 @@ data class AskSettings(
     /** Skills asked of the provider: `vault` (default), `code`, or both. */
     val skills: Set<String> = setOf(Skills.VAULT),
     val excludedProviderIds: Set<String> = emptySet(),
+    /** Coding-agent worker Ask talks to (picked on the Providers page); null = the chat providers above. */
+    val agentWorkerId: String? = null,
 ) {
     /** The search bar is in Ask mode only when Ask is enabled and the switch is on Ask. */
     val askActive: Boolean get() = askEnabled && askMode
@@ -81,10 +83,14 @@ enum class AskTarget { Remote, Local }
 
 /** Text of the small remote/local badge shown next to the top-bar switch in Ask mode. */
 object AskBadge {
-    fun label(target: AskTarget, host: String = "Nitro"): String = when (target) {
+    fun label(target: AskTarget, host: String = "none available"): String = when (target) {
         AskTarget.Remote -> "Remote · $host"
         AskTarget.Local -> "Local · on-device"
     }
+
+    /** Badge while Ask goes to a coding-agent worker: "Agent · <worker> · Idle|Busy|offline". */
+    fun agentLabel(workerId: String, worker: AgentWorker?): String =
+        "Agent · " + (worker?.title ?: workerId) + " · " + (worker?.status ?: if (worker == null) "offline" else "status unknown")
 
     /**
      * The one thing a tap on the Ask badge (the "Ask providers" icon) does: open the provider selection page.
@@ -122,6 +128,7 @@ class AskSettingsStore(context: Context) {
             pinnedProviderId = pin,
             skills = AskSettings.parseSkills(prefs.getString(KEY_SKILLS, null)),
             excludedProviderIds = excluded,
+            agentWorkerId = prefs.getString(KEY_AGENT, null)?.takeIf(WorkerSnapshot::slugOk),
         )
     }
 
@@ -138,6 +145,7 @@ class AskSettingsStore(context: Context) {
             .putString(KEY_PIN, next.pinnedProviderId)
             .putString(KEY_SKILLS, next.skills.sorted().joinToString(","))
             .putString(KEY_EXCLUDED, AskSettings.encodeIds(next.excludedProviderIds))
+            .putString(KEY_AGENT, next.agentWorkerId)
             .apply()
         flow.value = next
     }
@@ -153,5 +161,6 @@ class AskSettingsStore(context: Context) {
         const val KEY_PIN = "pinned_provider"
         const val KEY_SKILLS = "ask_skills"
         const val KEY_EXCLUDED = "excluded_providers"
+        const val KEY_AGENT = "agent_worker"
     }
 }

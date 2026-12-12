@@ -122,7 +122,7 @@ fun SearchScaffold(
     val askVm: AskViewModel = viewModel()
     val ask by askVm.state.collectAsStateWithLifecycle()
     val askMode = askSettings.askActive
-    val askBusy = ask.phase != null
+    val askBusy = ask.busy
     val showAnswer = com.vaulthome.app.ask.AskCache.visible(ask, askMode)
     val focusManager = LocalFocusManager.current
     var open by remember { mutableStateOf(false) }
@@ -200,7 +200,7 @@ fun SearchScaffold(
                     .semantics { contentDescription = if (askMode) "Ask prompt" else "Search the vault" },
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
-                placeholder = { Text(if (askMode) "Ask a question…" else "Search the vault") },
+                placeholder = { Text(if (!askMode) "Search the vault" else askSettings.agentWorkerId?.let { "Message $it…" } ?: "Ask a question…") },
                 keyboardOptions = KeyboardOptions(imeAction = if (askMode) ImeAction.Send else ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submitSearch() }, onSend = { submitAsk() }),
                 colors = queryColors,
@@ -247,12 +247,14 @@ fun SearchScaffold(
             if (!fieldAtBottom) queryRow(true)
             if (askMode && askBusy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                ask.phase?.let { Text(AskMarkdown.phaseText(it), color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall) }
+                val line = ask.agentPending?.let(AskMarkdown::agentPhaseText) ?: ask.phase?.let { AskMarkdown.phaseText(it, ask.phaseHost) }
+                line?.let { Text(it, color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall) }
             }
             val showThread = SearchAskLayout.showsAskThread(askMode, showAnswer || askBusy, viewingOpenedFile)
             if (showThread) {
                 AskConversation(
                     turns = ask.turns,
+                    pending = ask.agentPending,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     onOpen = { path -> askVm.openSource(path); onOpen(path) },
                 )
@@ -487,6 +489,7 @@ private val SwitchInk = Color(0xFFE6E6E6)
 private val SwitchMuted = Color(0xFF8A8A8A)
 private val RemoteInk = Color(0xFF9BC4F0)
 private val LocalInk = Color(0xFF5CC489)
+private val AgentInk = Color(0xFFF2A93B)
 
 /** The "Remote · host" / "Local" badge: a tap always opens the Ask providers page ([AskBadge.onTap]). */
 @Composable
@@ -515,8 +518,18 @@ private fun CompactAskSwitch(askMode: Boolean, target: AskTarget, onMode: (Boole
             val healthNow by com.vaulthome.app.ask.ProviderHealth.state.collectAsStateWithLifecycle()
             val current = remember(settingsNow, providers, healthNow) { graph.askOrchestrator.routing().order.firstOrNull() }
             val host = current?.hostLabel ?: "none available"
-            val (label, ink) = AskBadge.label(target, host) to if (target == AskTarget.Remote) RemoteInk else LocalInk
-            AskProvidersBadge(label, ink)
+            val agentId = settingsNow.agentWorkerId
+            if (agentId != null) {
+                val llama by com.vaulthome.app.ask.LlamaSwitchMonitor.state.collectAsStateWithLifecycle()
+                val worker = remember(llama, providers, agentId) {
+                    com.vaulthome.app.ask.AgentChatMonitor.workers(llama.workers.values, providers.evidence.values.map { it.rawJson })
+                        .firstOrNull { it.workerId == agentId }
+                }
+                AskProvidersBadge(AskBadge.agentLabel(agentId, worker), AgentInk)
+            } else {
+                val (label, ink) = AskBadge.label(target, host) to if (target == AskTarget.Remote) RemoteInk else LocalInk
+                AskProvidersBadge(label, ink)
+            }
             Spacer(Modifier.width(6.dp))
         }
         Text(
@@ -553,14 +566,17 @@ internal fun AskConversation(
     turns: List<AskTurn>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Coding-agent turn in flight: shown as a last bubble with its live tool steps. */
+    pending: com.vaulthome.app.ask.AgentJob? = null,
 ) {
     val done = turns.filter { it.outcome != null }
     val listState = rememberLazyListState()
-    LaunchedEffect(done.size) {
-        val last = done.lastIndex
+    val count = done.size + (if (pending != null) 1 else 0)
+    LaunchedEffect(count, pending?.steps?.size) {
+        val last = count - 1
         if (last >= 0) listState.animateScrollToItem(last)
     }
-    if (done.isEmpty()) {
+    if (done.isEmpty() && pending == null) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Text("Ask a question about the vault.", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.bodyMedium)
         }
@@ -575,6 +591,7 @@ internal fun AskConversation(
         items(done, key = { "${it.question}:${it.outcome!!.hashCode()}" }) { turn ->
             AskAnswerCard(question = turn.question, outcome = turn.outcome!!, onOpen = onOpen)
         }
+        if (pending != null) item(key = "pending:" + pending.id) { AgentPendingCard(pending) }
     }
 }
 
@@ -585,11 +602,12 @@ internal fun AskAnswerCard(question: String, outcome: AskOutcome, onOpen: (Strin
     val scope = rememberCoroutineScope()
     val markdown = remember(question, outcome) { AskMarkdown.format(question, outcome) }
     val remote = outcome is AskOutcome.Nitro
+    val agent = outcome is AskOutcome.Agent
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (remote) "Remote" else "Local",
-                color = if (remote) RemoteInk else LocalInk, style = MaterialTheme.typography.labelSmall,
+                if (agent) "Agent" else if (remote) "Remote" else "Local",
+                color = if (agent) AgentInk else if (remote) RemoteInk else LocalInk, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.background(Color(0xFF1A1A1A), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -607,6 +625,36 @@ internal fun AskAnswerCard(question: String, outcome: AskOutcome, onOpen: (Strin
                 markdown = markdown,
                 onLink = { uri -> VaultLinkOpener.onLink(context, scope, uri, onOpenNote = onOpen) },
                 onWikiLink = { target -> VaultLinkOpener.onWikiLink(context, scope, target, onOpenNote = onOpen) },
+            )
+        }
+    }
+}
+
+/** The agent turn in flight: same panel as an answer, body = question + live tool steps (names and statuses only). */
+@Composable
+internal fun AgentPendingCard(job: com.vaulthome.app.ask.AgentJob) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(job.id) { while (true) { kotlinx.coroutines.delay(1_000); now = System.currentTimeMillis() } }
+    val markdown = AskMarkdown.agentPending(job, now)
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = "Agent turn in progress" }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Agent", color = AgentInk, style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.background(Color(0xFF1A1A1A), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                AskMarkdown.agentPhaseText(job), color = SwitchInk, style = MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+        }
+        Box(Modifier.fillMaxWidth().background(Color(0xFF101010)).padding(12.dp)) {
+            RenderedNote(
+                markdown = markdown,
+                onLink = { uri -> VaultLinkOpener.onLink(context, scope, uri, onOpenNote = {}) },
+                onWikiLink = { _ -> },
             )
         }
     }

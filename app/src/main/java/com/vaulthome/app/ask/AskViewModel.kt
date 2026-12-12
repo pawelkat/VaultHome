@@ -7,7 +7,12 @@ import com.vaulthome.app.VaultHomeApp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /** One question and its outcome in the Ask conversation. */
 data class AskTurn(
@@ -26,7 +31,14 @@ data class AskUiState(
     val returnTo: String? = null,
     /** Persisted [AskSession] this thread belongs to; null until the first question of a new session. */
     val sessionId: String? = null,
+    /** Host label of the chat provider being tried (for "Asking <host>…"); null = generic text. */
+    val phaseHost: String? = null,
+    /** Coding-agent turn in flight (live steps in the pending bubble); null when none. */
+    val agentPending: AgentJob? = null,
 ) {
+    /** A chat ask or an agent turn is running. */
+    val busy: Boolean get() = phase != null || agentPending != null
+
     /** Last completed answer; null while the first question is in flight or the thread is empty. */
     val outcome: AskOutcome? get() = turns.lastOrNull { it.outcome != null }?.outcome
     val asked: String get() = turns.lastOrNull { it.outcome != null }?.question.orEmpty()
@@ -69,8 +81,53 @@ object AskThread {
         is AskOutcome.Nitro -> outcome.answer
         is AskOutcome.Local -> outcome.answer
         is AskOutcome.SearchOnly -> null
+        // An agent turn's context lives in its own agent session (sessionRef), not in chat history.
+        is AskOutcome.Agent -> null
         null -> null
     }
+}
+
+/** Agent job -> Ask outcome, and what the thread keeps as the next sessionRef (unit-tested). */
+object AgentOutcomes {
+    fun of(j: AgentJob): AskOutcome.Agent = AskOutcome.Agent(
+        answer = j.answer.orEmpty(),
+        worker = j.workerId,
+        device = j.device,
+        status = when {
+            j.phase == AgentJob.Phase.Done -> "Done"
+            else -> j.status ?: "Error"
+        },
+        requestId = j.id,
+        sessionId = j.nextSessionRef,
+        steps = j.steps,
+        reason = j.reason,
+        truncated = j.answerTruncated,
+    )
+
+    /** (ref to store, clear the stored one). Done stores the session; a rejected unknown session clears it. */
+    fun sessionUpdate(j: AgentJob): Pair<String?, Boolean> = when {
+        j.phase == AgentJob.Phase.Done -> j.nextSessionRef to false
+        j.status == "Rejected" && j.reason?.contains("session", ignoreCase = true) == true -> null to true
+        else -> null to false
+    }
+}
+
+/** A sent agent turn persisted across restarts, so its answer is not lost (progress query, then the result note). */
+object AgentPendingCodec {
+    data class Pending(val job: AgentJob, val askSessionId: String?)
+
+    fun encode(j: AgentJob, askSessionId: String?): String = JSONObject()
+        .put("id", j.id).put("w", j.workerId).put("dev", j.device).put("q", j.prompt)
+        .put("ref", j.sessionRef ?: JSONObject.NULL).put("t", j.startedMs).put("s", askSessionId ?: JSONObject.NULL).toString()
+
+    fun decode(raw: String?): Pending? = runCatching {
+        val o = JSONObject(raw ?: return null)
+        val id = o.getString("id").takeIf(AgentRequest::idOk) ?: return null
+        val w = o.getString("w").takeIf(WorkerSnapshot::slugOk) ?: return null
+        val q = o.optString("q").ifBlank { return null }
+        fun s(k: String) = if (o.isNull(k)) null else o.optString(k).ifBlank { null }
+        Pending(AgentJob(id, w, o.optString("dev"), q, s("ref"), o.getLong("t")), s("s"))
+    }.getOrNull()
 }
 
 /** Maps a stored session to the Ask UI thread (answered turns only). */
@@ -83,13 +140,77 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
     private val flow = MutableStateFlow(AskUiState())
     val state: StateFlow<AskUiState> = flow
     private var job: Job? = null
+    private var agentJob: Job? = null
     private val sessions = graph.askSessions
+    private val pendingPrefs = app.getSharedPreferences("vaulthome_agent_pending", android.content.Context.MODE_PRIVATE)
 
     init {
         // Old history stored one entry per ask: turn each into a single-turn session (once).
         sessions.migrate(graph.queryHistory.state.value)
         // Continue the active session after a restart (thread hidden until Ask is used).
         sessions.state.value.active?.let { flow.value = AskSessionView.open(it).copy(hidden = true) }
+        restorePendingAgent()
+    }
+
+    /** An agent turn sent before a restart: follow it again (its thread must still be the active one). */
+    private fun restorePendingAgent() {
+        val p = AgentPendingCodec.decode(pendingPrefs.getString(KEY_PENDING, null)) ?: return
+        if (p.askSessionId != sessions.state.value.activeId) { clearPending(); return }
+        AgentChatMonitor.recover(p.job)
+        flow.value = flow.value.copy(agentPending = AgentChatMonitor.job(p.job.id) ?: p.job)
+        follow(p.job.id)
+    }
+
+    private fun clearPending() = pendingPrefs.edit().remove(KEY_PENDING).apply()
+
+    /** One turn to the coding-agent worker [workerId]; the thread's sessionRef continues its agent session. */
+    private fun askAgent(q: String, workerId: String) {
+        job?.cancel()
+        agentJob?.cancel()
+        val worker = AgentChatMonitor.workers().firstOrNull { it.workerId == workerId }
+        val ref = AskSessions.agentRef(sessions.state.value, workerId)
+        val now = System.currentTimeMillis()
+        val sent = if (worker == null) {
+            AgentJob(AgentRequest.newId(now, 0), workerId, "", q, ref, now, AgentJob.Phase.NotSent, status = "NotSent", reason = "$workerId is not online")
+        } else {
+            AgentChatMonitor.send(worker, q, ref)
+        }
+        flow.value = flow.value.copy(question = "", phase = null, phaseHost = null, hidden = false, returnTo = null, agentPending = sent.takeIf { it.pending })
+        if (!sent.pending) { finishAgent(sent); return }
+        pendingPrefs.edit().putString(KEY_PENDING, AgentPendingCodec.encode(sent, sessions.state.value.activeId)).apply()
+        follow(sent.id)
+    }
+
+    private fun follow(id: String) {
+        agentJob?.cancel()
+        agentJob = viewModelScope.launch {
+            val done = AgentChatMonitor.state.map { it.jobs[id] }.filterNotNull()
+                .onEach { if (it.pending) flow.value = flow.value.copy(agentPending = it) }
+                .first { !it.pending }
+            finishAgent(done)
+        }
+    }
+
+    private fun finishAgent(j: AgentJob) {
+        val turn = AskTurn(j.prompt, AgentOutcomes.of(j))
+        val doc = sessions.append(turn)
+        val (ref, clear) = AgentOutcomes.sessionUpdate(j)
+        val after = sessions.setAgent(doc.activeId, j.workerId, ref, clear)
+        clearPending()
+        AgentChatMonitor.forget(j.id)
+        flow.value = flow.value.copy(
+            agentPending = null,
+            turns = after.active?.turns?.filter { it.outcome != null } ?: (flow.value.turns + turn),
+            sessionId = after.activeId,
+        )
+    }
+
+    /** Stop waiting for the running agent turn (the worker has no cancel; its result note stays in the vault). */
+    private fun dropAgent() {
+        agentJob?.cancel()
+        flow.value.agentPending?.let { AgentChatMonitor.forget(it.id) }
+        clearPending()
+        flow.value = flow.value.copy(agentPending = null)
     }
 
     fun onQuestionChange(value: String) {
@@ -99,6 +220,8 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
     fun ask() {
         val q = flow.value.question.trim()
         if (q.isEmpty()) return
+        if (flow.value.agentPending != null) return
+        graph.askSettings.state.value.agentWorkerId?.let { askAgent(q, it); return }
         job?.cancel()
         val prior = AskThread.priorMessages(flow.value.turns)
         flow.value = flow.value.copy(
@@ -108,10 +231,14 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
             returnTo = null,
         )
         job = viewModelScope.launch {
-            val outcome = graph.askOrchestrator.ask(q, prior) { phase -> flow.value = flow.value.copy(phase = phase) }
+            val outcome = graph.askOrchestrator.ask(
+                q, prior,
+                onPhase = { phase -> flow.value = flow.value.copy(phase = phase) },
+                onProvider = { host -> flow.value = flow.value.copy(phaseHost = host) },
+            )
             val turn = AskTurn(q, outcome)
             val doc = sessions.append(turn)
-            flow.value = flow.value.copy(phase = null, turns = doc.active?.turns?.filter { it.outcome != null } ?: (flow.value.turns + turn), sessionId = doc.activeId)
+            flow.value = flow.value.copy(phase = null, phaseHost = null, turns = doc.active?.turns?.filter { it.outcome != null } ?: (flow.value.turns + turn), sessionId = doc.activeId)
         }
     }
 
@@ -156,6 +283,7 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
     /** Clear button in Ask mode: empties the field and starts a new conversation. */
     fun clear() {
         job?.cancel()
+        dropAgent()
         sessions.startNew()
         flow.value = AskUiState()
     }
@@ -163,6 +291,7 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
     /** "New session": the next question starts a new persisted session. */
     fun newChat() {
         job?.cancel()
+        dropAgent()
         sessions.startNew()
         flow.value = AskUiState()
     }
@@ -170,6 +299,7 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
     /** Reopen a session from history: show its thread and make it active so follow-ups continue it. */
     fun openSession(id: String) {
         job?.cancel()
+        dropAgent()
         val s = sessions.reopen(id).active?.takeIf { it.id == id } ?: return
         flow.value = AskSessionView.open(s)
         // A migrated session has no stored answer: ask its question again inside it.
@@ -178,16 +308,23 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearSessions() {
         job?.cancel()
+        dropAgent()
         sessions.clear()
         flow.value = AskUiState()
     }
 
     fun cancel() {
         job?.cancel()
-        flow.value = flow.value.copy(phase = null)
+        dropAgent()
+        flow.value = flow.value.copy(phase = null, phaseHost = null)
     }
 
     override fun onCleared() {
         job?.cancel()
+        agentJob?.cancel()
+    }
+
+    private companion object {
+        const val KEY_PENDING = "job"
     }
 }

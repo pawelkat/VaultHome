@@ -15,6 +15,9 @@ data class AskSession(
     val createdAt: Long,
     val updatedAt: Long,
     val turns: List<AskTurn>,
+    /** Coding-agent worker this thread talks to and the agent session to continue (sessionRef); null = none yet. */
+    val agentWorker: String? = null,
+    val agentSessionRef: String? = null,
 ) {
     val title: String get() = AskSessions.title(turns.firstOrNull()?.question.orEmpty())
     val turnCount: Int get() = turns.size
@@ -61,6 +64,18 @@ object AskSessions {
 
     fun clear(doc: AskSessionsDoc) = doc.copy(sessions = emptyList(), activeId = null)
 
+    /** The sessionRef to send to [worker] from the active thread: only when that thread last talked to the same worker. */
+    fun agentRef(doc: AskSessionsDoc, worker: String): String? =
+        doc.active?.takeIf { it.agentWorker == worker }?.agentSessionRef?.takeIf(AgentRequest::sessionRefOk)
+
+    /** Remember the agent session of thread [id] (after an agent turn). A null [ref] keeps the previous one for that worker. */
+    fun setAgent(doc: AskSessionsDoc, id: String?, worker: String, ref: String?, clear: Boolean = false): AskSessionsDoc {
+        val s = doc.sessions.firstOrNull { it.id == id } ?: return doc
+        val keep = if (s.agentWorker == worker && !clear) s.agentSessionRef else null
+        val next = s.copy(agentWorker = worker, agentSessionRef = ref?.takeIf(AgentRequest::sessionRefOk) ?: keep)
+        return doc.copy(sessions = doc.sessions.map { if (it.id == id) next else it })
+    }
+
     /**
      * Old history kept one entry per ask. Each old Ask entry becomes a single-turn session whose answer is unknown
      * (outcome null): reopening it asks that question again in that session. Runs once ([AskSessionsDoc.migrated]).
@@ -93,6 +108,7 @@ object AskSessionCodec {
     }
 
     private fun session(s: AskSession) = JSONObject().put("id", s.id).put("created", s.createdAt).put("updated", s.updatedAt)
+        .put("aw", s.agentWorker ?: JSONObject.NULL).put("ar", s.agentSessionRef ?: JSONObject.NULL)
         .put("turns", JSONArray().apply { s.turns.forEach { t -> put(JSONObject().put("q", t.question).put("out", t.outcome?.let(::outcome) ?: JSONObject.NULL)) } })
 
     private fun session(o: JSONObject): AskSession? {
@@ -104,7 +120,7 @@ object AskSessionCodec {
             AskTurn(q, if (t.isNull("out")) null else t.optJSONObject("out")?.let { runCatching { outcome(it) }.getOrNull() })
         }
         if (turns.isEmpty()) return null
-        return AskSession(id, o.optLong("created"), o.optLong("updated"), turns)
+        return AskSession(id, o.optLong("created"), o.optLong("updated"), turns, o.str("aw"), o.str("ar"))
     }
 
     private fun cites(c: List<Citation>) = JSONArray().apply { c.forEach { put(JSONObject().put("p", it.path).put("h", it.heading).put("s", it.snippet)) } }
@@ -118,6 +134,9 @@ object AskSessionCodec {
             .put("host", out.host).put("size", out.sizingNote ?: JSONObject.NULL)
         is AskOutcome.Local -> JSONObject().put("t", "local").put("a", out.answer).put("skip", out.nitro.name).put("d", out.nitroDetail)
         is AskOutcome.SearchOnly -> JSONObject().put("t", "search").put("skip", out.nitro.name).put("d", out.nitroDetail).put("ld", out.localDetail)
+        is AskOutcome.Agent -> JSONObject().put("t", "agent").put("a", out.answer).put("w", out.worker).put("dev", out.device)
+            .put("st", out.status).put("rid", out.requestId).put("sid", out.sessionId ?: JSONObject.NULL)
+            .put("steps", JSONArray().apply { out.steps.forEach { put(it) } }).put("r", out.reason ?: JSONObject.NULL).put("tr", out.truncated)
     }.put("c", cites(out.citations)).put("e", out.searchError ?: JSONObject.NULL)
 
     fun outcome(o: JSONObject): AskOutcome {
@@ -125,9 +144,15 @@ object AskSessionCodec {
         val e = o.str("e")
         val skip = runCatching { NitroSkip.valueOf(o.optString("skip")) }.getOrDefault(NitroSkip.Disabled)
         return when (o.optString("t")) {
-            "nitro" -> AskOutcome.Nitro(o.optString("a"), o.str("m"), c, e, host = o.optString("host", "Nitro"), sizingNote = o.str("size"))
+            "nitro" -> AskOutcome.Nitro(o.optString("a"), o.str("m"), c, e, host = o.optString("host", "Remote"), sizingNote = o.str("size"))
             "local" -> AskOutcome.Local(o.optString("a"), skip, o.optString("d"), c, e)
             "search" -> AskOutcome.SearchOnly(skip, o.optString("d"), o.optString("ld"), c, e)
+            "agent" -> AskOutcome.Agent(
+                o.optString("a"), o.optString("w"), o.optString("dev"), o.optString("st", "Done"), o.optString("rid"),
+                sessionId = o.str("sid"),
+                steps = o.optJSONArray("steps")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(),
+                reason = o.str("r"), truncated = o.optBoolean("tr", false), citations = c, searchError = e,
+            )
             else -> error("unknown outcome type")
         }
     }
@@ -153,6 +178,7 @@ class AskSessionRepo(
     fun reopen(id: String) = update { AskSessions.reopen(it, id) }
     fun delete(id: String) = update { AskSessions.delete(it, id) }
     fun clear() = update(AskSessions::clear)
+    fun setAgent(id: String?, worker: String, ref: String?, clear: Boolean = false) = update { AskSessions.setAgent(it, id, worker, ref, clear) }
     fun migrate(legacy: List<HistoryEntry>) = update { AskSessions.migrate(it, legacy) }
 }
 

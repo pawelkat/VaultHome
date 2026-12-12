@@ -105,21 +105,21 @@ fun ProvidersScreen(onBack: () -> Unit) {
 
         val autoNow = routing.order.firstOrNull()
         Row(
-            Modifier.fillMaxWidth().selectable(selected = ask.pinnedProviderId == null, onClick = { store.update { it.copy(pinnedProviderId = null) } }),
+            Modifier.fillMaxWidth().selectable(selected = ask.pinnedProviderId == null && ask.agentWorkerId == null, onClick = { store.update { it.copy(pinnedProviderId = null, agentWorkerId = null) } }),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RadioButton(selected = ask.pinnedProviderId == null, onClick = null)
+            RadioButton(selected = ask.pinnedProviderId == null && ask.agentWorkerId == null, onClick = null)
             Text("Auto" + (autoNow?.let { " (now: ${it.hostLabel})" } ?: " (none available)"), color = Ink, modifier = Modifier.padding(start = 8.dp))
         }
 
         chat.forEach { p ->
             val a = state[p.id] ?: Availability.Unknown
             val usable = a.routable
-            val pinned = ask.pinnedProviderId == p.id
+            val pinned = ask.pinnedProviderId == p.id && ask.agentWorkerId == null
             val ink = if (usable) Ink else Muted.copy(alpha = 0.55f)
             Column {
                 Row(
-                    Modifier.fillMaxWidth().let { if (usable) it.selectable(selected = pinned, onClick = { store.update { s -> s.copy(pinnedProviderId = p.id) } }) else it },
+                    Modifier.fillMaxWidth().let { if (usable) it.selectable(selected = pinned, onClick = { store.update { s -> s.copy(pinnedProviderId = p.id, agentWorkerId = null) } }) else it },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = pinned, onClick = null, enabled = usable)
@@ -150,6 +150,38 @@ fun ProvidersScreen(onBack: () -> Unit) {
                     )
                     Text("Don't use for Ask", color = Ink, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
                 }
+            }
+        }
+        // Coding agents (doorbell workers, e.g. strands-agent serve): a conversation with sessions, one job at a time.
+        val agents = com.vaulthome.app.ask.AgentChatMonitor.workers(llama.workers.values, ps.evidence.values.map { it.rawJson })
+        val chosenOffline = ask.agentWorkerId?.takeIf { id -> agents.none { it.workerId == id } }
+        if (agents.isNotEmpty() || chosenOffline != null) {
+            Text("Coding agents", color = Ink, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        }
+        agents.forEach { w ->
+            val chosen = ask.agentWorkerId == w.workerId
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().selectable(selected = chosen, onClick = { store.update { it.copy(agentWorkerId = w.workerId) } }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = chosen, onClick = null)
+                    Text("${w.title} · ${loaded.registry.devices.firstOrNull { it.id == w.device }?.name ?: w.device}", color = Ink, modifier = Modifier.padding(start = 8.dp))
+                }
+                val detail = buildList {
+                    add(w.status ?: "status unknown")
+                    add(w.workerId)
+                    add("one job at a time")
+                    if (w.resumable == true) add("multi-turn sessions")
+                    w.turnLimit?.let { add("turn limit $it") }
+                }.joinToString(" · ")
+                Text(detail, color = if (w.status == "Idle") Green else Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 40.dp))
+            }
+        }
+        chosenOffline?.let { id ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = true, onClick = null, enabled = false)
+                Text("$id · offline (Ask stays on it until you pick another target)", color = Muted.copy(alpha = 0.7f), modifier = Modifier.padding(start = 8.dp))
             }
         }
         all.filter { !it.isChat }.forEach { p ->

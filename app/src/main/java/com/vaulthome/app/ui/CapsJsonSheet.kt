@@ -67,7 +67,7 @@ fun CapsJsonSheet(device: String, onDismiss: () -> Unit) {
     val hubEv = ps.evidence[device + ProviderMonitor.HUB_SUFFIX]?.takeIf { !device.endsWith(ProviderMonitor.HUB_SUFFIX) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Caps · ${hostLabel(device)}") },
+        title = { Text("Caps · ${hostLabel(device, registry)}") },
         text = { if (ev == null) Text("No caps document for $device yet.", color = Muted) else CapsSheetContent(device, ev, hubEv) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         dismissButton = {
@@ -198,11 +198,9 @@ private fun JsonBlock(text: String) {
     }
 }
 
-private fun hostLabel(device: String) = when (device) {
-    ProviderRouting.TOWERX_DEVICE -> "TowerX"
-    ProviderRouting.NITRO_DEVICE -> "Nitro"
-    else -> device
-}
+/** Device name from devices.json (or the built-in registry), else the device id; no host names in code. */
+private fun hostLabel(device: String, registry: List<com.vaulthome.app.devices.RegDevice>) =
+    registry.firstOrNull { it.id == device }?.name?.takeIf { it.isNotBlank() } ?: device
 
 private fun copy(ctx: Context, text: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

@@ -8,11 +8,29 @@ package com.vaulthome.app.ask
  * were a different search and contradicted it. Local / search-only outcomes list the local hits as wikilinks.
  */
 object AskMarkdown {
-    fun phaseText(phase: AskPhase) = when (phase) {
-        AskPhase.CheckingNitro -> "Checking Nitro…"
-        AskPhase.AskingNitro -> "Asking Nitro… can take a minute"
+    /** Status line under the progress bar; [host] is the provider being tried (generic text when unknown). */
+    fun phaseText(phase: AskPhase, host: String? = null) = when (phase) {
+        AskPhase.CheckingNitro -> host?.takeIf { it.isNotBlank() }?.let { "Checking $it…" } ?: "Checking providers…"
+        AskPhase.AskingNitro -> (host?.takeIf { it.isNotBlank() }?.let { "Asking $it…" } ?: "Asking…") + " can take a minute"
         AskPhase.Searching -> "Searching the vault…"
         AskPhase.Generating -> "Answering on the phone…"
+    }
+
+    /** Status line while a coding-agent turn runs. */
+    fun agentPhaseText(job: AgentJob): String = when (job.phase) {
+        AgentJob.Phase.Waiting -> "Asking ${job.workerId}…"
+        AgentJob.Phase.Running -> "${job.workerId} is working…"
+        AgentJob.Phase.Fetching -> "Fetching the answer from ${job.workerId}…"
+        else -> job.workerId
+    }
+
+    /** Body of the pending agent bubble: the question and the live tool steps. */
+    fun agentPending(job: AgentJob, nowMs: Long): String = buildString {
+        append("*Q: ").append(escapeInline(oneLine(job.prompt))).append("*\n\n")
+        val steps = job.steps.takeLast(12)
+        if (steps.isEmpty()) append("- waiting for ").append(escapeInline(job.workerId)).append('\n')
+        else steps.forEach { append("- ").append(escapeInline(it)).append('\n') }
+        append("\n*").append(SwitchJob.elapsed(nowMs - job.startedMs)).append("*\n")
     }
 
     /** One-line source label, also used as the panel badge. */
@@ -20,6 +38,7 @@ object AskMarkdown {
         is AskOutcome.Nitro -> outcome.host + (shortModel(outcome.model)?.let { " · $it" } ?: "")
         is AskOutcome.Local -> "On-device"
         is AskOutcome.SearchOnly -> "Matching notes"
+        is AskOutcome.Agent -> outcome.worker + (if (outcome.ok) "" else " · ${outcome.status}")
     }
 
     /** Model id or file path → short name: basename without `.gguf`; null when blank. */
@@ -36,17 +55,27 @@ object AskMarkdown {
                 append(body(outcome.answer)).append("\n\n")
                 outcome.sizingNote?.let { append("*").append(escapeInline(it)).append("*\n\n") }
             }
+            is AskOutcome.Agent -> {
+                if (!outcome.ok) {
+                    append("> ").append(escapeInline(outcome.status))
+                    outcome.reason?.let { append(": ").append(escapeInline(oneLine(it))) }
+                    append("\n\n")
+                }
+                if (outcome.answer.isNotBlank() || outcome.ok) append(body(outcome.answer)).append("\n\n")
+                if (outcome.truncated) append("*Answer cut at 64 KiB; the full text is in the result note.*\n\n")
+                return@buildString
+            }
             is AskOutcome.Local -> {
-                append("> Nitro skipped: ").append(escapeInline(oneLine(outcome.nitroDetail))).append("\n\n")
+                append("> Remote skipped: ").append(escapeInline(oneLine(outcome.nitroDetail))).append("\n\n")
                 append(body(outcome.answer)).append("\n\n")
             }
             is AskOutcome.SearchOnly -> {
-                append("> Nitro: ").append(escapeInline(oneLine(outcome.nitroDetail)))
+                append("> Remote: ").append(escapeInline(oneLine(outcome.nitroDetail)))
                 if (outcome.localDetail.isNotBlank()) append(" · On-device: ").append(escapeInline(oneLine(outcome.localDetail)))
                 append("\n\n")
             }
         }
-        if (outcome is AskOutcome.Nitro) return@buildString
+        if (outcome is AskOutcome.Nitro || outcome is AskOutcome.Agent) return@buildString
         outcome.searchError?.let { append("*Local search failed: ").append(escapeInline(oneLine(it))).append("*\n\n") }
         if (outcome.citations.isNotEmpty()) {
             append("---\n\n### Sources\n\n")

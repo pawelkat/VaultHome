@@ -2,7 +2,6 @@ package com.vaulthome.app.graph
 
 import android.content.Context
 import com.pawelkat.vaultgraph.VaultGraph
-import com.pawelkat.vaultgraph.graphHasRocksdb
 import com.pawelkat.vaultgraph.graphOxigraphVersion
 import com.vaulthome.app.debug.OxigraphNative
 
@@ -28,8 +27,7 @@ internal class OxigraphBackend private constructor(private val graph: VaultGraph
                 throw IllegalStateException("Native library vault-graph did not load.\n${prepared.log}")
             }
             val graph = VaultGraph.newInMemory()
-            val kind = if (graphHasRocksdb()) "lib with RocksDB, in-memory store" else "in-memory store"
-            return OxigraphBackend(graph, "Oxigraph ${graphOxigraphVersion()}, $kind (${prepared.activeLib})")
+            return OxigraphBackend(graph, "Oxigraph ${graphOxigraphVersion()}, in-memory store (${prepared.activeLib})")
         }
     }
 }

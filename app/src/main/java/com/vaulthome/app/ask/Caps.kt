@@ -226,11 +226,7 @@ object CapsFromProbe {
             ProviderRouting.NITRO_DEVICE -> ProviderRouting.NITRO_PROVIDER_ID
             else -> "$device-qwen"
         }
-        val title = when (device) {
-            ProviderRouting.TOWERX_DEVICE -> "TowerX chat proxy"
-            ProviderRouting.NITRO_DEVICE -> "Nitro chat proxy"
-            else -> "$device chat proxy"
-        }
+        val title = "$device chat proxy"
         val endpoint = "${AskSettings.normalizeBaseUrl(baseUrl)}/v1/chat/completions"
         val node = JSONObject()
             .put("@id", id)
