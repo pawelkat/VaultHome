@@ -191,6 +191,7 @@ class EventSyncService : Service() {
         com.vaulthome.app.ask.ProviderMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.querier = { sel, payload, ms -> e.callAll(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.onSessionStarted()
+        com.vaulthome.app.ask.ProviderMonitor.selfCaps = { e.capsDocument() }
         com.vaulthome.app.ask.LlamaSwitchMonitor.putter = { key, payload -> e.put(key, payload) }
         com.vaulthome.app.ask.LlamaSwitchMonitor.querier = { sel, payload, ms -> e.callAll(sel, payload, ms) }
         com.vaulthome.app.ask.LlamaSwitchMonitor.onSessionStarted()
@@ -255,6 +256,7 @@ class EventSyncService : Service() {
         com.vaulthome.app.towerx.TowerXMonitor.onSessionClosed()
         com.vaulthome.app.ask.ProviderMonitor.caller = null
         com.vaulthome.app.ask.ProviderMonitor.querier = null
+        com.vaulthome.app.ask.ProviderMonitor.selfCaps = null
         com.vaulthome.app.ask.ProviderMonitor.onSessionClosed()
         com.vaulthome.app.ask.LlamaSwitchMonitor.putter = null
         com.vaulthome.app.ask.LlamaSwitchMonitor.querier = null

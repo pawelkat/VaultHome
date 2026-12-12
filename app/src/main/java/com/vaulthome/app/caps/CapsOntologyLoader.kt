@@ -30,16 +30,16 @@ object CapsOntologyLoader {
     )
     private const val BUNDLED_CONTEXT = "caps/caps-v2.context.jsonld"
 
-    private fun resource(name: String): String? =
+    internal fun resourceText(name: String): String? =
         CapsOntologyLoader::class.java.classLoader?.getResourceAsStream(name)?.use { it.readBytes().toString(Charsets.UTF_8) }
 
     val bundledTerms: OntologyTerms by lazy {
-        val texts = BUNDLED_TTL.mapNotNull { resource(it) }
+        val texts = BUNDLED_TTL.mapNotNull { resourceText(it) }
         if (texts.isEmpty()) OntologyTerms.EMPTY else runCatching { OntologyTerms.parse(*texts.toTypedArray()) }.getOrDefault(OntologyTerms.EMPTY)
     }
 
     val bundledContext: JsonLdContext by lazy {
-        resource(BUNDLED_CONTEXT)?.let { runCatching { JsonLdContext.parse(it) }.getOrNull() } ?: JsonLdContext.EMPTY
+        resourceText(BUNDLED_CONTEXT)?.let { runCatching { JsonLdContext.parse(it) }.getOrNull() } ?: JsonLdContext.EMPTY
     }
 
     private data class Cached(val key: List<Pair<String, Long>>, val terms: OntologyTerms)

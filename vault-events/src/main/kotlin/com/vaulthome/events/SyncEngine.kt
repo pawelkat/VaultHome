@@ -89,6 +89,18 @@ class SyncEngine(
     }
 
     private val pendingNotes = ArrayList<SyncedNote>()
+
+    @Volatile private var capsServing = false
+
+    /**
+     * This device's own caps document (what its vault/caps/<device> queryable answers), or null when caps are
+     * not served. The app reads its own document here instead of querying its own Zenoh session.
+     */
+    fun capsDocument(): String? {
+        val b = capsBuild ?: return null
+        if (!capsServing) return null
+        return CapsStatus.document(core.device, syncStatus.snapshot(), b, System.currentTimeMillis())
+    }
     private var notifyScheduled = false
     private val worker: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "vault-events").apply { isDaemon = true }
@@ -194,11 +206,10 @@ class SyncEngine(
         } catch (e: Throwable) {
             log("serving blobs failed: $e")
         }
-        if (capsBuild != null && CapsStatus.deviceOk(core.device)) {
+        capsServing = capsBuild != null && CapsStatus.deviceOk(core.device)
+        if (capsServing) {
             try {
-                l.serveQueryable(CapsStatus.key(core.device)) {
-                    CapsStatus.document(core.device, syncStatus.snapshot(), capsBuild, System.currentTimeMillis())
-                }
+                l.serveQueryable(CapsStatus.key(core.device)) { capsDocument() }
             } catch (e: Throwable) {
                 log("caps queryable failed: $e")
             }

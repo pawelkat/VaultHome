@@ -40,6 +40,7 @@ import com.vaulthome.app.caps.CapsValue
 import com.vaulthome.app.caps.JsonLdContext
 import com.vaulthome.app.caps.OntologyTerms
 import com.vaulthome.app.caps.Severity
+import com.vaulthome.app.caps.CapsDisplayHints
 
 private val WarnColor = Color(0xFFE0A050)
 private val ErrorColor = Color(0xFFE05A5A)
@@ -105,7 +106,21 @@ private fun NodeCard(node: CapsNode, issues: List<CapsIssue>, nowMs: Long, depth
         if (typeLine.isNotEmpty()) Text(typeLine, color = Muted, style = MaterialTheme.typography.labelSmall)
         node.comment?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodySmall) }
         mine.forEach { IssueRow(it) }
-        node.fields.forEach { FieldRow(it, nowMs) }
+        val hints = CapsDisplayHints.bundled
+        val byKey = node.fields.associateBy { it.key }
+        var lastGroup: String? = null
+        val syncLike = node.types.any { it.wire in HINTED_TYPES }
+        for (key in (if (syncLike) hints.order(node.fields.map { it.key }) else node.fields.map { it.key })) {
+            val f = byKey[key] ?: continue
+            if (syncLike) {
+                val g = hints.groupOf(key)
+                if (g != null && g != lastGroup) {
+                    Text(g, color = Muted, style = MaterialTheme.typography.labelSmall)
+                    lastGroup = g
+                }
+            }
+            FieldRow(f, nowMs)
+        }
         node.progress.forEach { ProgressRow(it) }
         node.children.forEach { NodeCard(it.node, issues, nowMs, depth + 1, it.via) }
     }
@@ -178,3 +193,5 @@ private fun ProgressRow(p: CapsProgress) {
         p.help?.let { Text(it, color = Muted.copy(alpha = 0.8f), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2) }
     }
 }
+
+private val HINTED_TYPES = setOf("AgentSyncStatus", "HubSyncStatus", "SyncStatus", "SoftwareInventory", "InstalledSoftware")
