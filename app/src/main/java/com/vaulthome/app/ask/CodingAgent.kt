@@ -15,6 +15,8 @@ import java.time.format.DateTimeFormatter
  *  - request  vault/request/<worker>: DoorbellRequest, from = callback = vaulthome, approved true,
  *    body = the prompt, optional sessionRef (a session id this worker started) to continue a conversation;
  *  - progress vault/progress/<worker>/<id>: AgentProgress (state, sessionId, tool, toolStatus, answer, ...);
+ *    since strands-agent PR #6 also an optional ToolCall "detail" (file, query, skill), a "Text" state with the
+ *    model's interim "text", and "changedFiles" on Done/Blocked; older workers send none of these;
  *    a queryable on vault/progress/<worker>/(any id) answers the latest message per recent job;
  *  - callback vault/callback/vaulthome: DoorbellCallback (status, reason, resultRef), no answer text;
  *  - result note Agents/Results/YYYY-MM/<id>.md: flat key: "json string" frontmatter (agent_session)
@@ -174,6 +176,12 @@ data class AgentProgress(
     val answerTruncated: Boolean = false,
     val reason: String? = null,
     val resultRef: String? = null,
+    /** ToolCall: short safe description (file path, search query, skill name); null from older workers. */
+    val detail: String? = null,
+    /** Text state: what the model wrote alongside its tool calls. */
+    val text: String? = null,
+    /** Done / Blocked: files the run wrote or edited (vault-relative paths). */
+    val changedFiles: List<String> = emptyList(),
 ) {
     val terminal: Boolean get() = state in TERMINAL
 
@@ -182,15 +190,28 @@ data class AgentProgress(
         "Accepted" -> "Accepted" + (if (resumed == true) " · continuing the session" else "")
         "Running" -> "Running"
         "Turn" -> turn?.let { "Turn $it" }
-        "ToolCall" -> tool?.let { "→ $it" }
+        "ToolCall" -> tool?.let { t -> detail?.let { describeTool(t, it) } ?: "→ $t" }
         "ToolResult" -> tool?.let { "✓ $it" + (toolStatus?.takeIf { s -> s != "success" }?.let { s -> " ($s)" } ?: "") }
-        "Done" -> "Done"
-        "Blocked" -> "Stopped: turn limit reached"
+        "Text" -> text?.trim()?.ifBlank { null }?.let { "💬 $it" }
+        "Done" -> if (changedFiles.isEmpty()) "Done" else "Done · changed " + changedFiles.joinToString(", ") { fileName(it) }
+        "Blocked" -> "Stopped: " + (reason ?: "turn limit reached")
         else -> state + (reason?.let { ": $it" } ?: "")
     }
 
     companion object {
         val TERMINAL = setOf("Done", "Blocked", "Error", "Timeout", "Rejected", "Offline", "Expired")
+
+        private fun fileName(path: String) = path.substringAfterLast('/').ifBlank { path }
+
+        /** "Reading Ski boots.md", "Searching “gripwalk”", "Using skill vault-edit", ... */
+        fun describeTool(tool: String, detail: String): String = when (tool) {
+            "read" -> "Reading ${fileName(detail)}"
+            "write" -> "Writing ${fileName(detail)}"
+            "edit" -> "Editing ${fileName(detail)}"
+            "skills" -> "Using skill $detail"
+            "shell" -> "Running $detail"
+            else -> "Searching “$detail”"
+        }
 
         fun parse(json: String): AgentProgress? = runCatching {
             val o = JSONObject(json)
@@ -204,6 +225,8 @@ data class AgentProgress(
                 tool = s("tool"), toolStatus = s("toolStatus"), turn = if (o.has("turn")) o.optInt("turn") else null,
                 answer = if (o.has("answer") && !o.isNull("answer")) o.optString("answer") else null,
                 answerTruncated = o.optBoolean("answerTruncated", false), reason = s("reason"), resultRef = s("resultRef"),
+                detail = s("detail"), text = s("text"),
+                changedFiles = o.optJSONArray("changedFiles")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optString(i).ifBlank { null } } }.orEmpty(),
             )
         }.getOrNull()
     }
@@ -261,6 +284,8 @@ data class AgentJob(
     val startedMs: Long,
     val phase: Phase = Phase.Waiting,
     val steps: List<String> = emptyList(),
+    /** True once the worker sent a ToolCall with a detail (strands-agent PR #6+): Turn and ✓ lines are then hidden. */
+    val detailedSteps: Boolean = false,
     val lastSeq: Long = 0,
     val sessionId: String? = null,
     val answer: String? = null,
@@ -291,13 +316,32 @@ data class AgentJob(
 /** Pure state transitions for [AgentJob] (unit-tested). */
 object AgentJobs {
     const val MAX_STEPS = 40
+    private val TURN_LINE = Regex("^Turn \\d+$")
+    private val REPEAT = Regex("^(.*) ×(\\d+)$")
+
+    /** Appends [line], or turns a run of the same line into one "line ×n". */
+    fun appendCollapsed(steps: List<String>, line: String): List<String> {
+        val last = steps.lastOrNull() ?: return listOf(line)
+        val m = REPEAT.find(last)
+        val (lastBase, n) = if (m != null) m.groupValues[1] to m.groupValues[2].toInt() else last to 1
+        return if (lastBase == line) steps.dropLast(1) + "$line ×${n + 1}" else steps + line
+    }
 
     fun applyProgress(job: AgentJob, p: AgentProgress, now: Long): AgentJob {
         if (p.id != job.id || !job.pending) return job
         if (p.seq != 0L && p.seq <= job.lastSeq) return job
-        val steps = p.stepLine()?.let { (job.steps + it).takeLast(MAX_STEPS) } ?: job.steps
+        val detailed = job.detailedSteps || (p.state == "ToolCall" && p.detail != null)
+        val line = when {
+            detailed && p.state == "Turn" -> null
+            detailed && p.state == "ToolResult" ->
+                p.toolStatus?.takeIf { it != "success" }?.let { "✗ ${p.tool ?: "tool"} failed ($it)" }
+            else -> p.stepLine()
+        }
+        // The first detailed step: drop the "Turn n" lines shown before we knew.
+        val base = if (detailed && !job.detailedSteps) job.steps.filterNot { TURN_LINE.matches(it) } else job.steps
+        val steps = line?.let { appendCollapsed(base, it).takeLast(MAX_STEPS) } ?: base
         var next = job.copy(
-            steps = steps, lastSeq = maxOf(job.lastSeq, p.seq), updatedMs = now,
+            steps = steps, detailedSteps = detailed, lastSeq = maxOf(job.lastSeq, p.seq), updatedMs = now,
             sessionId = p.sessionId?.takeIf(AgentRequest::sessionRefOk) ?: job.sessionId,
             resultRef = p.resultRef ?: job.resultRef,
             phase = if (job.phase == AgentJob.Phase.Waiting) AgentJob.Phase.Running else job.phase,
