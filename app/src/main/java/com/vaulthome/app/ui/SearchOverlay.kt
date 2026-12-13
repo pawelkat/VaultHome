@@ -226,14 +226,15 @@ fun SearchScaffold(
             // Top bar: [remote/local] [Search ◯ Ask] [Settings]. In Ask mode the reindex action moves here
             // so the prompt can sit at the bottom.
             if (topBar != null || askSettings.askEnabled || fieldAtBottom) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    if (askSettings.askEnabled) {
-                        CompactAskSwitch(askMode = askMode, target = askSettings.target) { mode ->
+                TopBarRow(
+                    askSwitch = if (!askSettings.askEnabled) null else { m ->
+                        CompactAskSwitch(askMode = askMode, target = askSettings.target, modifier = m) { mode ->
                             close()
                             if (mode != askMode) askVm.modeChanged()
                             askStore.update { it.copy(askMode = mode) }
                         }
-                    }
+                    },
+                ) {
                     if (fieldAtBottom) {
                         val canReset = ask.turns.isNotEmpty() || ask.question.isNotEmpty() || askBusy
                         IconButton(onClick = askVm::newChat, enabled = canReset, modifier = Modifier.size(32.dp)) {
@@ -491,12 +492,28 @@ private val RemoteInk = Color(0xFF9BC4F0)
 private val LocalInk = Color(0xFF5CC489)
 private val AgentInk = Color(0xFFF2A93B)
 
+/**
+ * The top bar row: the Ask switch (with its provider/agent badge) takes only the width the action icons leave, so a
+ * long badge such as "Agent · towerx-coding-agent · Busy" ellipsizes instead of pushing Graph / Devices / Settings
+ * off screen. [askSwitch] gets the weight modifier to apply.
+ */
+@Composable
+internal fun TopBarRow(
+    askSwitch: (@Composable (Modifier) -> Unit)?,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        askSwitch?.invoke(Modifier.weight(1f, fill = false))
+        actions()
+    }
+}
+
 /** The "Remote · host" / "Local" badge: a tap always opens the Ask providers page ([AskBadge.onTap]). */
 @Composable
-internal fun AskProvidersBadge(label: String, ink: Color) {
+internal fun AskProvidersBadge(label: String, ink: Color, modifier: Modifier = Modifier) {
     Text(
-        label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+        label, color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = modifier.clip(RoundedCornerShape(8.dp))
             .semantics { contentDescription = "Ask providers" }
             .clickable { AskBadge.onTap() }
             .background(Color(0xFF1A1A1A)).padding(horizontal = 6.dp, vertical = 2.dp),
@@ -508,28 +525,37 @@ internal fun AskProvidersBadge(label: String, ink: Color) {
  * the question goes (remote Nitro / local phone).
  */
 @Composable
-private fun CompactAskSwitch(askMode: Boolean, target: AskTarget, onMode: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (askMode) {
-            // Who would answer right now: first of the routing (pin, auto-pick rule, then any ready provider).
-            val graph = (LocalContext.current.applicationContext as com.vaulthome.app.VaultHomeApp).graph
-            val settingsNow by graph.askSettings.state.collectAsStateWithLifecycle()
-            val providers by com.vaulthome.app.ask.ProviderMonitor.state.collectAsStateWithLifecycle()
-            val healthNow by com.vaulthome.app.ask.ProviderHealth.state.collectAsStateWithLifecycle()
-            val current = remember(settingsNow, providers, healthNow) { graph.askOrchestrator.routing().order.firstOrNull() }
-            val host = current?.hostLabel ?: "none available"
-            val agentId = settingsNow.agentWorkerId
-            if (agentId != null) {
-                val llama by com.vaulthome.app.ask.LlamaSwitchMonitor.state.collectAsStateWithLifecycle()
-                val worker = remember(llama, providers, agentId) {
-                    com.vaulthome.app.ask.AgentChatMonitor.workers(llama.workers.values, providers.evidence.values.map { it.rawJson })
-                        .firstOrNull { it.workerId == agentId }
-                }
-                AskProvidersBadge(AskBadge.agentLabel(agentId, worker), AgentInk)
-            } else {
-                val (label, ink) = AskBadge.label(target, host) to if (target == AskTarget.Remote) RemoteInk else LocalInk
-                AskProvidersBadge(label, ink)
+private fun CompactAskSwitch(askMode: Boolean, target: AskTarget, modifier: Modifier = Modifier, onMode: (Boolean) -> Unit) {
+    var badge: Pair<String, Color>? = null
+    if (askMode) {
+        // Who would answer right now: first of the routing (pin, auto-pick rule, then any ready provider).
+        val graph = (LocalContext.current.applicationContext as com.vaulthome.app.VaultHomeApp).graph
+        val settingsNow by graph.askSettings.state.collectAsStateWithLifecycle()
+        val providers by com.vaulthome.app.ask.ProviderMonitor.state.collectAsStateWithLifecycle()
+        val healthNow by com.vaulthome.app.ask.ProviderHealth.state.collectAsStateWithLifecycle()
+        val current = remember(settingsNow, providers, healthNow) { graph.askOrchestrator.routing().order.firstOrNull() }
+        val host = current?.hostLabel ?: "none available"
+        val agentId = settingsNow.agentWorkerId
+        if (agentId != null) {
+            val llama by com.vaulthome.app.ask.LlamaSwitchMonitor.state.collectAsStateWithLifecycle()
+            val worker = remember(llama, providers, agentId) {
+                com.vaulthome.app.ask.AgentChatMonitor.workers(llama.workers.values, providers.evidence.values.map { it.rawJson })
+                    .firstOrNull { it.workerId == agentId }
             }
+            badge = AskBadge.agentLabel(agentId, worker) to AgentInk
+        } else {
+            badge = AskBadge.label(target, host) to if (target == AskTarget.Remote) RemoteInk else LocalInk
+        }
+    }
+    CompactAskSwitchContent(askMode = askMode, badge = badge, modifier = modifier, onMode = onMode)
+}
+
+/** Layout of [CompactAskSwitch]: the badge shrinks (ellipsis) first; "Search ◯ Ask" keeps its size. */
+@Composable
+internal fun CompactAskSwitchContent(askMode: Boolean, badge: Pair<String, Color>?, modifier: Modifier = Modifier, onMode: (Boolean) -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (badge != null) {
+            AskProvidersBadge(badge.first, badge.second, Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(6.dp))
         }
         Text(
@@ -630,7 +656,7 @@ internal fun AskAnswerCard(question: String, outcome: AskOutcome, onOpen: (Strin
     }
 }
 
-/** The agent turn in flight: same panel as an answer, body = question + live tool steps (names and statuses only). */
+/** The agent turn in flight: same panel as an answer, body = question + live steps (file, query or skill per tool call, interim text). */
 @Composable
 internal fun AgentPendingCard(job: com.vaulthome.app.ask.AgentJob) {
     val context = LocalContext.current
