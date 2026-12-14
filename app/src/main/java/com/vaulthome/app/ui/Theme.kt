@@ -14,6 +14,17 @@ private val Black = Color(0xFF000000)
 internal val Ink = Color(0xFFE6E6E6)
 internal val Muted = Color(0xFF8A8A8A)
 
+/** Status colours on the dark theme: running / online / healthy, and errors / failures / problem offline states. */
+internal val StatusGreen = Color(0xFF5CC489)
+internal val StatusRed = Color(0xFFE57373)
+
+/** The one place a [com.vaulthome.app.devices.StatusTone] becomes a colour. */
+internal fun toneColor(tone: com.vaulthome.app.devices.StatusTone): Color = when (tone) {
+    com.vaulthome.app.devices.StatusTone.Good -> StatusGreen
+    com.vaulthome.app.devices.StatusTone.Bad -> StatusRed
+    com.vaulthome.app.devices.StatusTone.Neutral -> Muted
+}
+
 private val Scheme = darkColorScheme(
     primary = Color(0xFFC8C8C8),
     onPrimary = Black,

@@ -2,6 +2,18 @@ package com.vaulthome.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.style.TextOverflow
+import com.vaulthome.app.devices.CardSection
+import com.vaulthome.app.devices.DeviceCardDetails
+import com.vaulthome.app.devices.StatusTone
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,7 +74,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Green = Color(0xFF5CC489)
 private val Amber = Color(0xFFE0A84A)
 
 /**
@@ -89,6 +100,7 @@ fun DevicesScreen(onBack: () -> Unit) {
     val seen by seenStore.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<Triple<String, PowerDescriptor, PowerAction>?>(null) }
+    // Section expand/collapse choices live in SectionToggles for the app session.
 
     val registry = loaded.registry
     val sections = remember(model, registry) { ZorgDevicesView.sections(model, registry) }
@@ -169,7 +181,7 @@ fun DevicesScreen(onBack: () -> Unit) {
                 val state = when (n.alive) { true -> "online"; false -> "offline"; null -> "seen" }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text((n.name?.let { "$it (${n.id})" } ?: n.id), style = MaterialTheme.typography.titleMedium, color = if (n.alive == true) Ink else Muted)
-                    Text(state + " · " + n.sources.joinToString(" · "), color = if (n.alive == true) Green else Muted, style = MaterialTheme.typography.bodySmall)
+                    Text(state + " · " + n.sources.joinToString(" · "), color = toneColor(if (n.alive == true) StatusTone.Good else StatusTone.Neutral), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -204,8 +216,49 @@ private fun zorgLine(model: ZorgModel): String = buildString {
     if (model.overlaid.isNotEmpty()) append(" · vault overlay: ${model.overlaid.joinToString()}")
 }
 
+/**
+ * Manual section toggles per "card/section", kept for the app session (survives leaving the page), not persisted.
+ * Absent = no manual choice, so the section follows its problem state (expanded when it has a problem).
+ */
+internal object SectionToggles {
+    val manual = mutableStateMapOf<String, Boolean>()
+}
+
 @Composable
 private fun Small(text: String, color: Color = Muted) = Text(text, color = color, style = MaterialTheme.typography.bodySmall)
+
+/** A collapsed-by-default detail section: chevron, title, one-line summary (and "problem" when it has one). */
+@Composable
+private fun CollapsibleSection(
+    cardId: String,
+    section: CardSection,
+    summary: String,
+    problem: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val key = "$cardId/${section.name}"
+    val open = DeviceCardDetails.expanded(SectionToggles.manual[key], problem)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { SectionToggles.manual[key] = !open }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = (if (open) "Collapse " else "Expand ") + section.title,
+                tint = Muted, modifier = Modifier.size(18.dp),
+            )
+            Text(section.title, color = if (problem) StatusRed else Ink, style = MaterialTheme.typography.labelMedium)
+            Text(
+                summary + if (problem) " · problem" else "",
+                color = if (problem) StatusRed else Muted, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+        }
+        if (open) Column(Modifier.padding(start = 22.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
+    }
+}
 
 @Composable
 private fun MemberCard(
@@ -227,11 +280,14 @@ private fun MemberCard(
 ) {
     val m = card.member
     val d = card.reg
+    val assimilated = m.status == ZorgStatus.Assimilated
     val ink = if (live == Live.Online) Ink else Muted.copy(alpha = 0.7f)
     fun nameOf(iri: String): String = model.byIri(iri)?.let { mm -> registry.firstOrNull { it.id == mm.id }?.name ?: mm.label } ?: Z.local(iri)
     fun serviceLabel(iri: String): String = model.members.flatMap { it.services }.firstOrNull { it.iri == iri }?.label ?: Z.local(iri)
+    fun tokenWord(k: String) = when (tokens(k)) { true -> "alive"; false -> "gone"; null -> "not seen" }
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Header, always visible: name, role/type, online state and assimilation status.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(card.name, style = MaterialTheme.typography.titleMedium, color = ink)
             if (m.status == ZorgStatus.Candidate) Text("CANDIDATE", color = Amber, style = MaterialTheme.typography.labelSmall)
@@ -239,13 +295,14 @@ private fun MemberCard(
         Small(listOfNotNull(m.nature?.label, m.roles.joinToString(" · ") { it.label }.ifBlank { null }).joinToString(" · "))
         val resolved = if (card.hasRegistryEntry && (com.vaulthome.app.ask.DeviceUrls.isChatHost(d) || d.kind == RegDevice.KIND_PC))
             com.vaulthome.app.ask.DeviceUrls.resolve(d.id, suffix, d) else null
+        val healthBad = resolved != null && health != null && !health.ok
         val status = buildList {
             add(live.label)
             add("last seen " + LastSeen.text(seenAt, now, live))
             liveSource?.let { add(it) }
-            if (resolved != null && health != null && !health.ok) add(health.detail.take(80))
+            if (healthBad) add(health!!.detail.take(80))
         }.joinToString(" · ")
-        Text(status, color = if (live == Live.Online) Green else Muted, style = MaterialTheme.typography.bodySmall)
+        Text(status, color = if (healthBad && live != Live.Online) StatusRed else toneColor(DeviceCardDetails.tone(live, assimilated)), style = MaterialTheme.typography.bodySmall)
         Small(
             when (m.status) {
                 ZorgStatus.Assimilated -> "Assimilated" + (m.assimilatedOn?.let { " on $it" } ?: "")
@@ -257,41 +314,91 @@ private fun MemberCard(
         )
         if (m.capabilities.isNotEmpty()) Small("Capabilities  " + m.capabilities.joinToString())
 
+        // Vault sync.
         if (!d.isPowerBoard) {
-            evidence[d.id]?.let { devEv ->
-                val summary = remember(devEv.rawJson) { DeviceSyncSummary.of(parser.parse(devEv.rawJson)) }
-                val hubEv = evidence[d.id + ProviderMonitor.HUB_SUFFIX]
-                val hubSummary = remember(hubEv?.rawJson) { hubEv?.let { DeviceSyncSummary.of(parser.parse(it.rawJson)) } }
-                DeviceSyncBlock(summary, hubSummary, now)
+            val devEv = evidence[d.id]
+            val summary = devEv?.let { remember(it.rawJson) { DeviceSyncSummary.of(parser.parse(it.rawJson)) } }
+            val hubEv = evidence[d.id + ProviderMonitor.HUB_SUFFIX]
+            val hubSummary = hubEv?.let { remember(it.rawJson) { DeviceSyncSummary.of(parser.parse(it.rawJson)) } }
+            if (devEv != null && summary != null && (summary.status.isNotEmpty() || hubSummary?.status?.isNotEmpty() == true)) {
+                CollapsibleSection(
+                    card.id, CardSection.Sync, DeviceCardDetails.syncSummaryLine(summary, hubSummary, now),
+                    DeviceCardDetails.syncProblem(summary, hubSummary, now),
+                ) { DeviceSyncBlock(summary, hubSummary, now, showSoftware = false) }
             }
+            // Caps & software.
+            val software = ((summary?.software ?: emptyList()) + (hubSummary?.software ?: emptyList())).distinctBy { it.name to it.version }
             val capsEv = ProviderMonitor.evidenceFor(d.id, registry)
             val capsLine = if (capsEv != null) "${CapsJson.sourceLabel(capsEv)} · ${CapsAge.line(capsEv.source, capsEv.atMs, capsEv.stale, now)}" else "no caps yet"
-            DeviceCapsActionRow(capsLine, onShowCaps = { CapsViewer.show(d.id) })
-        }
-        resolved?.let { r ->
-            Small("chat proxy  ${r.primary}" + if (r.source == com.vaulthome.app.ask.UrlSource.Derived) " (derived)" else " (${r.source.name.lowercase()})")
-            r.lan?.let { Small("lan  $it") }
-        }
-        d.endpoints.filter { (k, _) -> k != "lan" && k != "tailnet" }.forEach { (k, v) -> Small("$k  $v") }
-        m.tailnet?.let { Small("tailnet  $it") }
-        (m.livelinessKeys + listOfNotNull(d.liveliness)).distinct().forEach { k ->
-            Small("Zenoh  $k  " + when (tokens(k)) { true -> "alive"; false -> "gone"; null -> "not seen" })
+            CollapsibleSection(
+                card.id, CardSection.Caps, DeviceCardDetails.capsSummaryLine(software, capsLine, if (resolved != null) health else null),
+                DeviceCardDetails.capsProblem(capsEv, if (resolved != null) health else null),
+            ) {
+                if (devEv != null && summary != null) DeviceSyncBlock(summary, hubSummary, now, showStatus = false)
+                DeviceCapsActionRow(capsLine, onShowCaps = { CapsViewer.show(d.id) })
+            }
         }
 
-        m.services.forEach { s ->
-            val kind = s.types.joinToString(", ") { it.label }
-            Small("hosts  ${s.label}" + (if (kind.isNotBlank() && kind != s.label) " · $kind" else "") + (s.workerId?.let { " · worker $it" } ?: ""))
+        // Services & workers.
+        if (m.services.isNotEmpty() || m.bridgedBy.isNotEmpty() || m.controls.isNotEmpty()) {
+            val workers = m.services.count { it.workerId != null }
+            val line = listOfNotNull(
+                (m.services.size - workers).takeIf { it > 0 }?.let { "$it services" },
+                workers.takeIf { it > 0 }?.let { "$it workers" },
+                m.bridgedBy.takeIf { it.isNotEmpty() }?.let { "bridged by " + it.joinToString { b -> serviceLabel(b) } },
+            ).joinToString(" · ").ifBlank { m.controls.joinToString { "controls " + nameOf(it.device) } }
+            CollapsibleSection(card.id, CardSection.Services, line, problem = false) {
+                m.services.forEach { s ->
+                    val kind = s.types.joinToString(", ") { it.label }
+                    Small("hosts  ${s.label}" + (if (kind.isNotBlank() && kind != s.label) " · $kind" else "") + (s.workerId?.let { " · worker $it" } ?: ""))
+                }
+                m.bridgedBy.forEach { b ->
+                    val host = model.members.firstOrNull { mm -> mm.services.any { it.iri == b } }
+                    Small("bridged by  ${serviceLabel(b)}" + (host?.let { " on ${nameOf(it.iri)}" } ?: ""))
+                }
+                m.controls.forEach { c -> Small("controls  ${nameOf(c.device)} via ${c.controllerLabel ?: c.controllerId}") }
+            }
         }
-        m.bridgedBy.forEach { b ->
-            val host = model.members.firstOrNull { mm -> mm.services.any { it.iri == b } }
-            Small("bridged by  ${serviceLabel(b)}" + (host?.let { " on ${nameOf(it.iri)}" } ?: ""))
-        }
-        m.controls.forEach { c -> Small("controls  ${nameOf(c.device)} via ${c.controllerLabel ?: c.controllerId}") }
-        d.note?.let { Small(it) }
 
+        // Connections: endpoints, keys, note.
+        val keys = (m.livelinessKeys + listOfNotNull(d.liveliness)).distinct()
+        val extraEndpoints = d.endpoints.filter { (k, _) -> k != "lan" && k != "tailnet" }
+        if (resolved != null || extraEndpoints.isNotEmpty() || m.tailnet != null || keys.isNotEmpty() || d.note != null) {
+            val keyGone = keys.any { tokens(it) == false }
+            val line = listOfNotNull(
+                keys.firstOrNull()?.let { "$it " + tokenWord(it) },
+                resolved?.primary ?: m.tailnet,
+                d.endpoints["lan"]?.let { "lan $it" },
+            ).joinToString(" · ").ifBlank { d.note ?: "" }
+            CollapsibleSection(card.id, CardSection.Connections, line, problem = keyGone && assimilated) {
+                resolved?.let { r ->
+                    Small("chat proxy  ${r.primary}" + if (r.source == com.vaulthome.app.ask.UrlSource.Derived) " (derived)" else " (${r.source.name.lowercase()})")
+                    r.lan?.let { Small("lan  $it") }
+                }
+                extraEndpoints.forEach { (k, v) -> Small("$k  $v") }
+                m.tailnet?.let { Small("tailnet  $it") }
+                keys.forEach { k ->
+                    Text("Zenoh  $k  " + tokenWord(k), color = toneColor(DeviceCardDetails.tokenTone(tokens(k), assimilated)), style = MaterialTheme.typography.bodySmall)
+                }
+                d.note?.let { Small(it) }
+            }
+        }
+
+        // Power: board state and buttons stay visible; the chain detail is collapsible.
         val chain = m.power
         card.power?.let { p ->
             val boardAlive = PowerUi.controllerAlive(p, tokens)
+            val boardWord = when (boardAlive) { true -> "online"; false -> "offline"; null -> "unknown" }
+            Text(
+                "Power board " + (chain?.boardId ?: p.controller) + ": $boardWord",
+                color = toneColor(DeviceCardDetails.boardTone(boardAlive)), style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PowerUi.buttons(p).forEach { a ->
+                    OutlinedButton(enabled = PowerUi.enabled(p, busy, tokens), onClick = { onPower(p, a) }) { Text(PowerUi.label(a)) }
+                }
+            }
+            lastReply?.takeIf { it.isNotBlank() }?.let { Small(it, toneColor(DeviceCardDetails.replyTone(it))) }
             val via = if (chain != null) {
                 buildString {
                     append(chain.controllerLabel ?: chain.controllerId)
@@ -300,17 +407,13 @@ private fun MemberCard(
                     chain.bridge?.let { b -> append(" → ").append(serviceLabel(b)); chain.bridgeHost?.let { append(" on ").append(nameOf(it)) } }
                 }
             } else registry.firstOrNull { it.id == p.controller }?.name ?: p.controller
-            Text(
-                "Power via $via: " + when (boardAlive) { true -> "online"; false -> "offline"; null -> "unknown" },
-                color = if (boardAlive == true) Ink else Muted, style = MaterialTheme.typography.bodySmall,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PowerUi.buttons(p).forEach { a ->
-                    OutlinedButton(enabled = PowerUi.enabled(p, busy, tokens), onClick = { onPower(p, a) }) { Text(PowerUi.label(a)) }
+            CollapsibleSection(card.id, CardSection.Power, "$via · board $boardWord", problem = boardAlive == false) {
+                Small("Power via $via")
+                chain?.livelinessKey?.let { k ->
+                    Text("Zenoh  $k  " + tokenWord(k), color = toneColor(DeviceCardDetails.boardTone(tokens(k))), style = MaterialTheme.typography.bodySmall)
                 }
+                PowerUi.cooldownNote(p)?.let { Small(it) }
             }
-            lastReply?.takeIf { it.isNotBlank() }?.let { Small(it) }
-            PowerUi.cooldownNote(p)?.let { Small(it) }
         }
     }
 }
