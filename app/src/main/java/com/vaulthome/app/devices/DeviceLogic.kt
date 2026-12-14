@@ -1,9 +1,6 @@
 package com.vaulthome.app.devices
 
 import com.vaulthome.app.ask.HealthSample
-import com.vaulthome.app.towerx.PowerAction
-import com.vaulthome.app.towerx.TowerXKeys
-import com.vaulthome.app.towerx.TowerXState
 
 /** Live status of a device, from the mechanisms the app already has (Zenoh presence/liveliness and chat proxy `/health`). */
 enum class Live(val label: String) { Online("online"), Offline("offline"), Unknown("unknown") }
@@ -23,11 +20,11 @@ object DeviceLive {
     }
 
     /**
-     * Token for [d]: its own liveliness key (ESP32 board, from [TowerXMonitor]'s state) or its `vault/presence/<id>`
+     * Token for [d]: its own liveliness key ([liveliness] lookup, i.e. ZorgLiveliness) or its `vault/presence/<id>`
      * ([presence] lookup, i.e. ProviderMonitor). `null` when there is no source.
      */
-    fun alive(d: RegDevice, tx: TowerXState, presence: (String) -> Boolean?): Boolean? {
-        d.liveliness?.let { return if (it == TowerXKeys.POWER_TOKEN) tx.espAlive else null }
+    fun alive(d: RegDevice, liveliness: (String) -> Boolean?, presence: (String) -> Boolean?): Boolean? {
+        d.liveliness?.let { return liveliness(it) }
         return presence(d.presenceId)
     }
 }
@@ -51,11 +48,10 @@ object PowerUi {
         PowerAction.Status -> "status" in p.confirm
     }
 
-    /** The board's liveliness: only the TowerX board has a source today. */
-    fun controllerAlive(p: PowerDescriptor, tx: TowerXState): Boolean? =
-        if (p.key == TowerXKeys.POWER_TOKEN) tx.espAlive else null
+    /** The board's liveliness token, which is the descriptor's key (`devices/<board>`). */
+    fun controllerAlive(p: PowerDescriptor, liveliness: (String) -> Boolean?): Boolean? = liveliness(p.key)
 
-    fun enabled(p: PowerDescriptor, tx: TowerXState): Boolean = !tx.busy && controllerAlive(p, tx) == true
+    fun enabled(p: PowerDescriptor, busy: Boolean, liveliness: (String) -> Boolean?): Boolean = !busy && controllerAlive(p, liveliness) == true
 
     fun confirmTitle(deviceName: String, a: PowerAction) = "${a.label} $deviceName?"
 

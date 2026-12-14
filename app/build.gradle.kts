@@ -97,6 +97,8 @@ dependencies {
 
     // Debug-only Oxigraph spike: UniFFI Kotlin bindings load libvault_graph.so through JNA.
     debugImplementation("net.java.dev.jna:jna:5.17.0@aar")
+    // JVM unit tests load the host (x86_64) vault-graph library through the desktop JNA jar: ZorgOxigraphParityTest.
+    testDebugImplementation("net.java.dev.jna:jna:5.17.0")
 
     testImplementation(libs.junit)
     // Real org.json on the JVM (android.jar stubs throw) + MockWebServer standing in for Nitro llama-server.
@@ -151,4 +153,12 @@ tasks.named("packageDebug").configure {
         }
     }
 }
+}
+
+// ZorgOxigraphParityTest (testDebug) runs the Devices view queries on Oxigraph through a host build of vault-graph
+// (tools/build-vault-graph-host.sh). Point VAULT_GRAPH_HOST_LIB_DIR at the folder with libvault_graph.so; without it
+// the test is skipped.
+tasks.withType<Test>().configureEach {
+    val hostLib = System.getenv("VAULT_GRAPH_HOST_LIB_DIR") ?: rootProject.file("../vault-graph-host").absolutePath
+    systemProperty("vaultgraph.hostLibDir", hostLib)
 }

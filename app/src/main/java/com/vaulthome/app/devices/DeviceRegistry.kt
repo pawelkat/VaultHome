@@ -26,9 +26,14 @@ data class PowerDescriptor(
 /**
  * One entry of `app_settings/VaultEvents/devices.json` (schema v1).
  *
+ * Since the Zorg Devices view the device list comes from the ontology (zorg:ZorgMember); an entry here only overrides
+ * how a member is shown: [name], the order (array order), [hidden], plus the power rules and endpoints. Entries whose
+ * id matches no member still show, under "New in Zorg".
+ *
  * @property presence Zenoh presence id (`vault/presence/<presence>`); defaults to [id].
  * @property liveliness extra liveliness token for devices that only have a token (the ESP32 board).
  * @property chatProxy chat proxy base URL (health is `<chatProxy>/health`), null if the device has none.
+ * @property hidden leave this device off the Devices page (optional, default false).
  */
 data class RegDevice(
     val id: String,
@@ -41,6 +46,7 @@ data class RegDevice(
     val via: String? = null,
     val power: PowerDescriptor? = null,
     val note: String? = null,
+    val hidden: Boolean = false,
 ) {
     val presenceId: String get() = presence ?: id
     val isPowerBoard: Boolean get() = kind == KIND_POWER_BOARD
@@ -95,6 +101,7 @@ object DeviceRegistryJson {
             via = text(o, "via"),
             power = o.optJSONObject("power")?.let(::power),
             note = text(o, "note"),
+            hidden = o.optBoolean("hidden", false),
         )
     }
 
@@ -127,6 +134,7 @@ object DeviceRegistryJson {
         d.liveliness?.let { o.put("liveliness", it) }
         d.via?.let { o.put("via", it) }
         d.note?.let { o.put("note", it) }
+        if (d.hidden) o.put("hidden", true)
         d.power?.let { p ->
             o.put(
                 "power",

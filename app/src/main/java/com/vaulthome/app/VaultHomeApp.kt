@@ -75,6 +75,8 @@ class AppGraph(app: Application) {
     val queryHistory = com.vaulthome.app.search.QueryHistoryStore(app, com.vaulthome.app.events.SafHistoryFile(app, store))
     val askSessions = com.vaulthome.app.ask.askSessionStore(app)
     val deviceRegistry = com.vaulthome.app.devices.DeviceRegistryStore(app, store)
+    /** Zorg members from the bundled vault-ontology (Devices page, liveliness keys the event sync watches). */
+    val zorg = com.vaulthome.app.zorg.ZorgGraphStore(app, store)
     val nitro = com.vaulthome.app.ask.NitroClient()
     val x4Settings = com.vaulthome.app.x4.X4SettingsStore(app)
     val eventSync = com.vaulthome.app.events.EventSyncSettingsStore(app)

@@ -1,0 +1,53 @@
+package com.vaulthome.app.zorg
+
+import com.pawelkat.vaultgraph.VaultGraph
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import java.io.File
+
+/**
+ * The SPARQL Oxigraph runs in debug builds and the Kotlin evaluator release builds use must give the same rows on the
+ * bundled graph. Needs a host build of vault-graph (tools/build-vault-graph-host.sh); skipped without one.
+ */
+class ZorgOxigraphParityTest {
+    companion object {
+        private var graph: VaultGraph? = null
+
+        @BeforeClass @JvmStatic fun load() {
+            val dir = System.getProperty("vaultgraph.hostLibDir") ?: return
+            if (!File(dir, "libvault_graph.so").isFile) return
+            System.setProperty("jna.library.path", dir)
+            graph = VaultGraph.newInMemory().also { g -> ZorgFixtures.files().forEach { g.loadFile(it.name, it.text) } }
+        }
+    }
+
+    private fun oxigraph(): VaultGraph {
+        assumeTrue("host libvault_graph.so not built (tools/build-vault-graph-host.sh)", graph != null)
+        return graph!!
+    }
+
+    private fun ox(q: ZorgQuery): ZorgRows = oxigraph().query(q.sparql).let { ZorgRows(it.vars, it.rows) }
+
+    @Test fun everyQueryGivesTheSameRows() {
+        for (q in ZorgQueries.ALL) {
+            val o = ox(q)
+            val k = ZorgFixtures.engine.select(q)
+            assertEquals(q.name + " vars", q.vars.toSet(), o.vars.toSet())
+            assertTrue(q.name + " has rows", o.rows.isNotEmpty())
+            assertEquals(q.name, o.asSet(), k.asSet())
+        }
+    }
+
+    @Test fun sameModelFromBothEngines() {
+        val g = oxigraph()
+        val engine = object : ZorgQueryEngine {
+            override val label = "Oxigraph (host)"
+            override fun select(q: ZorgQuery) = g.query(q.sparql).let { ZorgRows(it.vars, it.rows) }
+        }
+        val fromOx = ZorgModel.build(engine, ZorgFixtures.model.pinned)
+        assertEquals(ZorgFixtures.model.members, fromOx.members)
+    }
+}

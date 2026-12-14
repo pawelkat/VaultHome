@@ -1,0 +1,149 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Static registry of the doorbell workers: what each worker IS and what it SHOULD run with.
+# It lists the workers that run today (towerx-qwen, towerx-grok, towerx-llama, nitro5-qwen, nitro5-grok;
+# s24-grok4 is the Vaultgram worker that passed its end-to-end test on 2026-12-07 at 17:09 CET).
+# What a worker DOES run with is reported live in caps v2 (vault:WorkerRuntime or
+# vault:WorkerSnapshot on vault/caps/<device>); compare the two as described in README.md
+# ("Worker registry and runtime settings").
+# targetRelease is the SoftwareRelease the worker should be on. Live runsRelease is caps.
+# Koder maintains the targets. grok 1.0.92 is behind the target below: it rejects
+# --output-format stream-json. The target is the TowerX-verified release that accepts it.
+# Not stored here (live): status (snapshot on vault/workers/<workerId>), loaded model,
+# runsRelease, health. No vault-events target is recorded.
+# Not stored here (never): secret values. Settings are names plus short plain expected values.
+# IRIs are worker-<workerId> so they do not collide with provider IRIs (vid:towerx-qwen).
+#
+# Every optional property below is present only where a vault note supports it; a missing property
+# means "not recorded", never "no". Sources:
+#   workerOwner: the hosts are Pawel's own devices (Inventory notes for TowerX, Nitro 5, S24 Ultra).
+#   launchMethod, doorbellDevice, rpcKey: Agents/Threads "Grok Build - Doorbell worker towerx-grok (TowerX)",
+#     "... vault-events and doorbell (Nitro)", "... Vaultgram worker scan deploy (TowerX)" and "(Nitro)"
+#     (systemctl --user, vault-events-agent unit, VAULT_DOORBELL_DEVICE in config.env).
+#   towerx-grok trust: "Grok Build - Full-access doorbell mode (TowerX)" (permission mode full, Pawel, 2026-11-30 17:41 CET).
+#   s24-grok4: Agents/Threads "Grok Build - Vaultgram worker (S24 Ultra)" and retries 3 and 4, and
+#     Agents/Results/2026-12/vaultgram-e2e-s24-grok4-20261207-1702.md (status Done).
+#   trustedSender: Pawel, 2026-12-07 18:00 CET (Europe/Zurich), via Grok Bot, and
+#     22:49 CET (Coordek added, permanent). Every worker
+#     permanently trusts koder, grok-bot, ontek, embruster and coordek. Hosts must set
+#     VAULT_DOORBELL_GROK_TRUSTED_SENDERS=koder,grok-bot,ontek,embruster,coordek; an unset key
+#     defaults to koder only. That config key is GrokCli-only: on QwenProxy and LlamaSwitch
+#     this is recorded intent, and their runtime may not enforce it.
+#     towerx-llama already has a separate list, VAULT_DOORBELL_LLAMA_TRUSTED_SENDERS
+#     (koder,vaulthome); that is not this property.
+
+vid:worker-towerx-qwen a vault:Worker ;
+    rdfs:label "TowerX Qwen doorbell" ;
+    vault:workerId "towerx-qwen" ;
+    vault:hostedOn vid:towerx ;
+    vault:runnerKind vault:QwenProxy ;
+    vault:requestKey "vault/request/towerx-qwen" ;
+    vault:rpcKey "vault/rpc/towerx-qwen" ;
+    vault:workerOwner "pawel" ;
+    vault:launchMethod vault:LaunchSystemdUser ;
+    vault:doorbellDevice "towerx" ;
+    vault:trustedSender "koder", "grok-bot", "ontek", "embruster", "coordek" .
+
+vid:worker-nitro5-qwen a vault:Worker ;
+    rdfs:label "Nitro 5 Qwen doorbell" ;
+    vault:workerId "nitro5-qwen" ;
+    vault:hostedOn vid:nitro5 ;
+    vault:runnerKind vault:QwenProxy ;
+    vault:requestKey "vault/request/nitro5-qwen" ;
+    vault:workerOwner "pawel" ;
+    vault:launchMethod vault:LaunchSystemdUser ;
+    vault:doorbellDevice "nitro5" ;
+    vault:trustedSender "koder", "grok-bot", "ontek", "embruster", "coordek" .
+
+vid:worker-nitro5-grok a vault:Worker ;
+    rdfs:label "Nitro 5 Grok Build doorbell" ;
+    vault:workerId "nitro5-grok" ;
+    vault:hostedOn vid:nitro5 ;
+    vault:runnerKind vault:GrokCli ;
+    vault:requestKey "vault/request/nitro5-grok" ;
+    vault:workerOwner "pawel" ;
+    vault:launchMethod vault:LaunchSystemdUser ;
+    vault:doorbellDevice "nitro5" ;
+    vault:trustedSender "koder", "grok-bot", "ontek", "embruster", "coordek" ;
+    vault:targetRelease vid:release-grok-cli-1.0.106 .
+
+# Full-access doorbell mode is Pawel's decision of 2026-11-30 (17:41 CET). The vault records no later revert,
+# but the live value was not re-read for this registry; caps (permissionMode) will say.
+vid:worker-towerx-grok a vault:Worker ;
+    rdfs:label "TowerX Grok Build doorbell" ;
+    vault:workerId "towerx-grok" ;
+    vault:hostedOn vid:towerx ;
+    vault:runnerKind vault:GrokCli ;
+    vault:requestKey "vault/request/towerx-grok" ;
+    vault:workerOwner "pawel" ;
+    vault:trustLevel vault:TrustApprovedFull ;
+    vault:launchMethod vault:LaunchSystemdUser ;
+    vault:doorbellDevice "towerx" ;
+    vault:trustedSender "koder", "grok-bot", "ontek", "embruster", "coordek" ;
+    vault:targetRelease vid:release-grok-cli-1.0.106 ;
+    vault:requiresSetting vid:worker-towerx-grok-setting-permission-mode .
+
+vid:worker-towerx-grok-setting-permission-mode a vault:WorkerSetting ;
+    vault:settingName "VAULT_DOORBELL_GROK_PERMISSION_MODE" ;
+    vault:settingValue "full" .
+
+vid:worker-towerx-llama a vault:Worker ;
+    rdfs:label "TowerX llama model switch" ;
+    vault:workerId "towerx-llama" ;
+    vault:hostedOn vid:towerx ;
+    vault:runnerKind vault:LlamaSwitch ;
+    vault:requestKey "vault/request/towerx-llama" ;
+    vault:workerOwner "pawel" ;
+    vault:launchMethod vault:LaunchSystemdUser ;
+    vault:doorbellDevice "towerx" ;
+    vault:trustedSender "koder", "grok-bot", "ontek", "embruster", "coordek" .
+
+# S24 Ultra Vaultgram worker (notes-only: it scans request notes and uses no Zenoh messaging; the
+# vault task note says s24-termux is its peer id and keeps it distinct from the VaultHome peer s24).
+# Passed end to end with binary vault-events 5cc72be (VaultSearch PR #21): request
+# vaultgram-e2e-s24-grok4-20261207-1702 answered Done at 17:09 CET.
+# Trust level: the earlier Vaultgram task notes said to leave TRUSTED_SENDERS unset so every
+# request is read-only. That is superseded by Pawel's decisions of 2026-12-07 that every
+# worker, including this one, trusts koder, grok-bot, ontek, embruster and coordek. The level is
+# TrustApprovedRestricted (the S24 has no permission-mode=full record). The host must set
+# VAULT_DOORBELL_GROK_TRUSTED_SENDERS=koder,grok-bot,ontek,embruster,coordek.
+vid:worker-s24-grok4 a vault:Worker ;
+    rdfs:label "S24 Ultra Grok Build doorbell (Vaultgram)" ;
+    vault:workerId "s24-grok4" ;
+    vault:hostedOn vid:s24 ;
+    vault:runnerKind vault:GrokCli ;
+    vault:requestKey "vault/request/s24-grok4" ;
+    vault:workerOwner "pawel" ;
+    vault:trustLevel vault:TrustApprovedRestricted ;
+    vault:acceptsVaultgram true ;
+    vault:launchMethod vault:LaunchProotLoginTmux ;
+    vault:runtimeEnvironment vault:EnvProotUbuntu ;
+    vault:doorbellDevice "s24-termux" ;
+    vault:hostNote "Inventory/Phones/S24 Ultra.md" ;
+    vault:trustedSender "koder", "grok-bot", "ontek", "embruster", "coordek" ;
+    vault:targetRelease vid:release-grok-cli-1.0.106 ;
+    vault:requiresSetting vid:worker-s24-grok4-setting-grok-diag .
+
+vid:worker-s24-grok4-setting-grok-diag a vault:WorkerSetting ;
+    vault:settingName "VAULT_DOORBELL_GROK_DIAG" ;
+    vault:settingValue "1" .
+
+# Latitude 5300 Grok Build doorbell (Pawel, 2026-12-14 13:43 CET: Latitude hosts Grok Build; the notes name the
+# key vault/workers/latitude-grok in Agent Doorbell and Callbacks over Zenoh). Only what is certain is stated:
+# the host, the runner (Grok Build is grok -p, GrokCli) and the key. Not recorded, so left out: trust level,
+# launch method, doorbell device id, required settings, and whether the worker runs right
+# now (the Latitude was offline on 2026-12-14). Fill them in from the Latitude host note. targetRelease is the
+# same 1.0.106 as every other grok worker (a target, not a measurement: the Latitude's installed grok is not
+# recorded).
+vid:worker-latitude-grok a vault:Worker ;
+    rdfs:label "Latitude 5300 Grok Build doorbell" ;
+    vault:workerId "latitude-grok" ;
+    vault:hostedOn vid:latitude ;
+    vault:runnerKind vault:GrokCli ;
+    vault:requestKey "vault/request/latitude-grok" ;
+    vault:workerOwner "pawel" ;
+    vault:trustedSender "koder", "grok-bot", "ontek", "embruster", "coordek" ;
+    vault:targetRelease vid:release-grok-cli-1.0.106 .

@@ -169,12 +169,17 @@ class EventSyncService : Service() {
                 }
             },
             onNotices = { n -> if (settings.notifySynced) notifier.post(n) },
-            // TowerX power board + TowerX agent tokens for Settings and Ask (vault note `Grok Bot - TowerX power`).
+            // TowerX agent token for Ask (vault note `Grok Bot - TowerX power`).
             // Plus every device's presence token: the Ask providers panel follows joins/leaves and reads `vault/caps/<device>`.
             // Doorbell workers (`vault/workers/*`): the Providers page joins LlamaSwitch workers to caps by hostedOn.
-            watchTokens = com.vaulthome.app.towerx.TowerXKeys.WATCH + com.vaulthome.events.Presence.WILDCARD +
-                com.vaulthome.app.ask.WorkerSnapshot.WILDCARD,
+            // Zorg: every board token under devices/* (device bridge layout) and each member's zorg:livelinessKey.
+            watchTokens = com.vaulthome.app.zorg.ZorgLiveliness.watchKeys(
+                com.vaulthome.app.towerx.TowerXKeys.WATCH + com.vaulthome.events.Presence.WILDCARD +
+                    com.vaulthome.app.ask.WorkerSnapshot.WILDCARD,
+                graph().zorg.state.value,
+            ),
             onToken = { key, alive ->
+                com.vaulthome.app.zorg.ZorgLiveliness.onToken(key, alive)
                 com.vaulthome.app.towerx.TowerXMonitor.onToken(key, alive)
                 com.vaulthome.app.ask.ProviderMonitor.onToken(key, alive)
                 com.vaulthome.app.ask.LlamaSwitchMonitor.onToken(key, alive)
@@ -191,7 +196,7 @@ class EventSyncService : Service() {
             capsBuild = BUILD,
         )
         engine = e
-        com.vaulthome.app.towerx.TowerXMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
+        com.vaulthome.app.devices.PowerControl.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.selfDevice = settings.device
         com.vaulthome.app.ask.ProviderMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.querier = { sel, payload, ms -> e.callAll(sel, payload, ms) }
@@ -259,8 +264,9 @@ class EventSyncService : Service() {
     }
 
     private fun stopEngine() {
-        com.vaulthome.app.towerx.TowerXMonitor.caller = null
+        com.vaulthome.app.devices.PowerControl.caller = null
         com.vaulthome.app.towerx.TowerXMonitor.onSessionClosed()
+        com.vaulthome.app.zorg.ZorgLiveliness.onSessionClosed()
         com.vaulthome.app.ask.ProviderMonitor.caller = null
         com.vaulthome.app.ask.ProviderMonitor.querier = null
         com.vaulthome.app.ask.ProviderMonitor.selfCaps = null

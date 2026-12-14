@@ -1,15 +1,21 @@
 package com.vaulthome.app.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,8 +40,8 @@ fun ActionButtonRow(modifier: Modifier = Modifier, content: @Composable () -> Un
 }
 
 /**
- * Device / provider caps source line with an explicit "raw caps" action. The source text takes the
- * remaining width and ellipsizes; the action stays on one line and is never squeezed.
+ * Device caps source line with a "Raw caps" icon action (Material Data Object). The source text takes the
+ * remaining width and ellipsizes; the icon keeps its size.
  */
 @Composable
 internal fun DeviceCapsActionRow(
@@ -56,14 +62,60 @@ internal fun DeviceCapsActionRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            "raw caps",
-            color = Ink,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
-            modifier = Modifier.clickable(onClick = onShowCaps),
-        )
+        IconButton(onClick = onShowCaps, modifier = Modifier.size(36.dp)) {
+            Icon(RawCapsIcon, contentDescription = "Raw caps", tint = Ink, modifier = Modifier.size(20.dp))
+        }
     }
 }
+
+/** Material Data Object icon, inlined so we don't pull in material-icons-extended. Used for the "Raw caps" action. */
+internal val RawCapsIcon: ImageVector = ImageVector.Builder(
+    name = "DataObject", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(4f, 7f)
+        verticalLineToRelative(2f)
+        curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+        horizontalLineToRelative(2f)
+        verticalLineToRelative(1f)
+        horizontalLineTo(5f)
+        curveToRelative(-0.55f, 0f, -1f, 0.45f, -1f, 1f)
+        verticalLineToRelative(3f)
+        horizontalLineToRelative(2f)
+        verticalLineToRelative(-2f)
+        horizontalLineToRelative(2f)
+        verticalLineToRelative(2f)
+        horizontalLineToRelative(2f)
+        verticalLineToRelative(-3f)
+        curveToRelative(0f, -0.55f, -0.45f, -1f, -1f, -1f)
+        horizontalLineTo(8f)
+        verticalLineToRelative(-1f)
+        horizontalLineToRelative(2f)
+        curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1f)
+        verticalLineTo(7f)
+        horizontalLineTo(4f)
+        close()
+        moveTo(20f, 7f)
+        horizontalLineToRelative(-6f)
+        verticalLineToRelative(2f)
+        curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+        horizontalLineToRelative(2f)
+        verticalLineToRelative(1f)
+        horizontalLineToRelative(-2f)
+        curveToRelative(-0.55f, 0f, -1f, 0.45f, -1f, 1f)
+        verticalLineToRelative(3f)
+        horizontalLineToRelative(2f)
+        verticalLineToRelative(-2f)
+        horizontalLineToRelative(2f)
+        verticalLineToRelative(2f)
+        horizontalLineToRelative(2f)
+        verticalLineToRelative(-3f)
+        curveToRelative(0f, -0.55f, -0.45f, -1f, -1f, -1f)
+        horizontalLineToRelative(-2f)
+        verticalLineToRelative(-1f)
+        horizontalLineToRelative(2f)
+        curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1f)
+        verticalLineTo(7f)
+        close()
+    }
+}.build()

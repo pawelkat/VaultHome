@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -25,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Regression: a long caps source line in a Row, or several Settings buttons, used to squeeze the
- * trailing "raw caps" / "Defaults" label so each character wrapped onto its own line.
+ * trailing caps action / "Defaults" label so each character wrapped onto its own line.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -47,8 +48,11 @@ class ActionRowsTest {
                 }
             }
         }
-        compose.onNodeWithText("raw caps").assertIsDisplayed().performClick()
-        assertAtMostOneLine(heightOf(compose.onNodeWithText("raw caps")), 28.dp, "raw caps")
+        // Since the collapsible Devices cards, "raw caps" is an icon button described as "Raw caps".
+        val icon = compose.onNodeWithContentDescription("Raw caps")
+        icon.assertIsDisplayed().performClick()
+        assertAtMostOneLine(heightOf(icon), 40.dp, "Raw caps")
+        compose.onNodeWithText("raw caps").assertDoesNotExist()
         compose.waitForIdle()
         assertEquals(1, clicks)
     }
