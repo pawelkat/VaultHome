@@ -1,8 +1,6 @@
 package com.vaulthome.app.devices
 
 import com.vaulthome.app.ask.HealthSample
-import com.vaulthome.app.towerx.PowerAction
-import com.vaulthome.app.towerx.TowerXState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,13 +30,15 @@ class DeviceLogicTest {
     }
 
     @Test fun aliveSourcePerDevice() {
-        val tx = TowerXState(espAlive = true, agentAlive = false)
-        assertEquals(true, DeviceLive.alive(board, tx) { null })
-        assertEquals(true, DeviceLive.alive(towerx, tx) { if (it == "towerx") true else null })
-        assertNull(DeviceLive.alive(bundled.byId("nitro5")!!, tx) { null })
-        assertNull(DeviceLive.alive(board, TowerXState()) { true })
+        val tokens: (String) -> Boolean? = { if (it == "devices/towerx-power") true else null }
+        assertEquals(true, DeviceLive.alive(board, tokens) { null })
+        assertEquals(true, DeviceLive.alive(towerx, tokens) { if (it == "towerx") true else null })
+        assertNull(DeviceLive.alive(bundled.byId("nitro5")!!, tokens) { null })
+        assertNull(DeviceLive.alive(board, { null }) { true })
+        // Any board key is watched now (no towerx-power hardcode).
         val other = board.copy(liveliness = "devices/other")
-        assertNull(DeviceLive.alive(other, tx) { true })
+        assertEquals(false, DeviceLive.alive(other, { if (it == "devices/other") false else null }) { true })
+        assertNull(DeviceLive.alive(other, tokens) { true })
     }
 
     @Test fun powerButtonsFollowTheDescriptor() {
@@ -50,11 +50,13 @@ class DeviceLogicTest {
     }
 
     @Test fun powerGreyedUnlessBoardOnlineAndIdle() {
-        assertTrue(PowerUi.enabled(power, TowerXState(espAlive = true)))
-        assertFalse(PowerUi.enabled(power, TowerXState(espAlive = false)))
-        assertFalse(PowerUi.enabled(power, TowerXState(espAlive = null)))
-        assertFalse(PowerUi.enabled(power, TowerXState(espAlive = true, busy = true)))
-        assertFalse(PowerUi.enabled(power.copy(key = "devices/unwatched"), TowerXState(espAlive = true)))
+        val alive: (String) -> Boolean? = { if (it == "devices/towerx-power") true else null }
+        assertTrue(PowerUi.enabled(power, false, alive))
+        assertFalse(PowerUi.enabled(power, false) { false })
+        assertFalse(PowerUi.enabled(power, false) { null })
+        assertFalse(PowerUi.enabled(power, true, alive))
+        assertFalse(PowerUi.enabled(power.copy(key = "devices/unwatched"), false, alive))
+        assertTrue(PowerUi.enabled(power.copy(key = "devices/garage"), false) { it == "devices/garage" })
     }
 
     @Test fun dialogAndCooldownWording() {

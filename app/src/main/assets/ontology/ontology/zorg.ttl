@@ -1,0 +1,337 @@
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
+@prefix vault:   <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:    <https://pawelkat.github.io/vault-ontology/zorg#> .
+
+# Zorg: Pawel's whole Zenoh ecosystem (Zenoh + Borg): the hub, the routers, the devices, the doorbell
+# workers, VaultHome. Slice 9. Own namespace (prefix zorg:, "<ontology IRI>#"), own ontology IRI, same
+# repository and same GitHub Pages host as ns#, id/ and shapes#.
+#
+# Rules this file keeps:
+#  - Additive only. No vault: term is renamed, removed or re-domained. Every class here is a subclass of
+#    vault:Device, vault:HostedService or vault:Snapshot, so old documents and shapes stay valid.
+#  - The vault:jsonField / vault:jsonValue annotations are reused (they are annotation properties of the
+#    mapping, not Zorg concepts). A term with one is advertised in caps v2 (scripts/gen_caps.py puts it in the
+#    context and the schema). A term without one is internal: static facts in instances/*.ttl only.
+#  - Instances still assert "a vault:Device" next to their Zorg types. Validation runs with inference none, and
+#    consumers that do not read this file must still see a Device.
+#  - Two axes, both as classes on the same Device (multiple typing): WHAT it is (Computer, Phone, board) and
+#    what it DOES in Zorg (RouterHost, HubHost, WorkerHost, ZMonitorHost, ZorgClient, ZorgBridge, ...).
+#    A role is a class, not a property, so one SPARQL pattern (?d a/rdfs:subClassOf* zorg:ZorgMember) lists the
+#    members, SHACL can target a role, and a caps document says it in "@type" without a second field.
+#    Zenoh's own mode stays vault:zenohRole on the ZenohSession node; ZorgClient / ZorgPeer say the same
+#    thing at device level for the static graph. Keep them equal: tests/test_zorg.py checks the
+#    device roles against instances/sync.ttl wherever an agent is modelled.
+#  - Local names are unique across ns# and zorg# so that one JSON-LD context can hold both (checked by the
+#    generator).
+#
+# Terms: zorg:Candidate / zorg:Assimilated / zorg:Retired are the three states of zassimilation, the
+# onboarding of a device or worker into Zorg. zorg:ZMonitoring is the capability "observes Zorg health and
+# shows it"; zorg:ZMonitor is the hosted service that has it (VaultHome's Devices view on the S24 Ultra).
+
+<https://pawelkat.github.io/vault-ontology/zorg>
+    a owl:Ontology ;
+    rdfs:label "Zorg: the Zenoh ecosystem"@en ;
+    rdfs:comment "Device natures, Zorg roles, assimilation status, liveliness, bridges, health checks and the zMonitoring capability. Extends vault: without changing it."@en ;
+    owl:versionInfo "0.1.0" ;
+    owl:imports <https://pawelkat.github.io/vault-ontology/ns> ;
+    dcterms:created "2026-12-14"^^xsd:date ;
+    dcterms:creator "PawelKat" .
+
+# ---- Nature: what a device is ----------------------------------------------
+
+zorg:ComputingDevice a owl:Class ;
+    rdfs:subClassOf vault:Device ;
+    rdfs:label "Computing device" ; skos:prefLabel "Computing device" ;
+    vault:jsonValue "ComputingDevice" ;
+    rdfs:comment "A general-purpose computer or mobile device that runs an operating system and user software. Abstract: use a subclass." .
+
+zorg:Computer a owl:Class ;
+    rdfs:subClassOf zorg:ComputingDevice ;
+    rdfs:label "Computer" ; skos:prefLabel "Computer" ; vault:jsonValue "Computer" ;
+    rdfs:comment "A desktop, laptop, server or rented machine. Abstract: use a subclass." .
+
+zorg:Workstation a owl:Class ;
+    rdfs:subClassOf zorg:Computer ;
+    rdfs:label "Workstation" ; skos:prefLabel "Workstation" ; vault:jsonValue "Workstation" ;
+    rdfs:comment "A desktop machine used interactively by a person." .
+
+zorg:Laptop a owl:Class ;
+    rdfs:subClassOf zorg:Computer ;
+    rdfs:label "Laptop" ; skos:prefLabel "Laptop" ; vault:jsonValue "Laptop" ;
+    rdfs:comment "A portable computer. It sleeps when the lid closes, so its liveliness token comes and goes." .
+
+zorg:Server a owl:Class ;
+    rdfs:subClassOf zorg:Computer ;
+    rdfs:label "Server" ; skos:prefLabel "Server" ; vault:jsonValue "Server" ;
+    rdfs:comment "A machine that mostly runs services for other devices (TowerX: models, doorbell workers, vault search)." .
+
+zorg:CloudHost a owl:Class ;
+    rdfs:subClassOf zorg:Computer ;
+    rdfs:label "Cloud host" ; skos:prefLabel "Cloud host" ; vault:jsonValue "CloudHost" ;
+    rdfs:comment "A machine that is rented or hosted by someone else and reached over the network, not owned hardware (the Grok Bot box)." .
+
+zorg:MobileDevice a owl:Class ;
+    rdfs:subClassOf zorg:ComputingDevice ;
+    rdfs:label "Mobile device" ; skos:prefLabel "Mobile device" ; vault:jsonValue "MobileDevice" ;
+    rdfs:comment "A phone, watch or other battery-powered pocket device. Abstract: use a subclass." .
+
+zorg:Phone a owl:Class ;
+    rdfs:subClassOf zorg:MobileDevice ;
+    rdfs:label "Phone" ; skos:prefLabel "Phone" ; vault:jsonValue "Phone" ;
+    rdfs:comment "A mobile phone (S24 Ultra; note4c, an old Note 4 that runs a router)." .
+
+zorg:Watch a owl:Class ;
+    rdfs:subClassOf zorg:MobileDevice ;
+    rdfs:label "Watch" ; skos:prefLabel "Watch" ; vault:jsonValue "Watch" ;
+    rdfs:comment "A smart watch. No instance yet." .
+
+zorg:EReader a owl:Class ;
+    rdfs:subClassOf zorg:MobileDevice ;
+    rdfs:label "E-reader" ; skos:prefLabel "E-reader" ; vault:jsonValue "EReader" ;
+    rdfs:comment "An e-paper reader. No instance yet (the XTEINK X4 unit is an inventory unit, not a Zorg member)." .
+
+zorg:EmbeddedDevice a owl:Class ;
+    rdfs:subClassOf vault:Device ;
+    rdfs:label "Embedded device" ; skos:prefLabel "Embedded device" ; vault:jsonValue "EmbeddedDevice" ;
+    rdfs:comment "A device that runs firmware, not a general-purpose operating system. Abstract: use a subclass." .
+
+zorg:MicrocontrollerBoard a owl:Class ;
+    rdfs:subClassOf zorg:EmbeddedDevice ;
+    rdfs:label "Microcontroller board" ; skos:prefLabel "Microcontroller board" ; vault:jsonValue "MicrocontrollerBoard" ;
+    rdfs:comment "A board built around a microcontroller, such as an ESP32. Its board kind is a vault:Esp32Board reached with saref:hasDeviceKind (ontology/esp32.ttl). An inventory unit of this kind is also a vault:InventoryItem." .
+
+# ---- Role: what a device does in Zorg --------------------------------------
+
+zorg:ZorgMember a owl:Class ;
+    rdfs:subClassOf vault:Device ;
+    rdfs:label "Zorg member" ; skos:prefLabel "Zorg member" ; vault:jsonValue "ZorgMember" ;
+    rdfs:comment "A device that is, was, or is about to be part of Zorg. Which of those is zorg:assimilationStatus. A device that is not (yet) a member is only a vault:Device or a vault:InventoryItem. Abstract: a member has at least one role subclass." .
+
+zorg:ZorgHost a owl:Class ;
+    rdfs:subClassOf zorg:ZorgMember ;
+    rdfs:label "Zorg host" ; skos:prefLabel "Zorg host" ; vault:jsonValue "ZorgHost" ;
+    rdfs:comment "A member that runs a Zorg service: a router, the hub, a doorbell worker or a monitor. Abstract: use a subclass." .
+
+zorg:RouterHost a owl:Class ;
+    rdfs:subClassOf zorg:ZorgHost ;
+    rdfs:label "Router host" ; skos:prefLabel "Router host" ; vault:jsonValue "RouterHost" ;
+    rdfs:comment "Runs a vault:ZenohRouter (note4c, nitro5). Checked: at least one router is hostedOn it (shapes/zorg-topology.shapes.ttl). A device that only can host one (vault:canHostRouter) is not a RouterHost." .
+
+zorg:HubHost a owl:Class ;
+    rdfs:subClassOf zorg:ZorgHost ;
+    rdfs:label "Hub host" ; skos:prefLabel "Hub host" ; vault:jsonValue "HubHost" ;
+    rdfs:comment "Runs the vault:VaultEventsHub (the box)." .
+
+zorg:WorkerHost a owl:Class ;
+    rdfs:subClassOf zorg:ZorgHost ;
+    rdfs:label "Worker host" ; skos:prefLabel "Worker host" ; vault:jsonValue "WorkerHost" ;
+    rdfs:comment "Runs at least one doorbell vault:Worker." .
+
+zorg:ZMonitorHost a owl:Class ;
+    rdfs:subClassOf zorg:ZorgHost ;
+    rdfs:label "zMonitor host" ; skos:prefLabel "zMonitor host" ; vault:jsonValue "ZMonitorHost" ;
+    rdfs:comment "Runs a zorg:ZMonitor, a service that observes Zorg and presents it (VaultHome on the S24 Ultra)." .
+
+zorg:ZorgClient a owl:Class ;
+    rdfs:subClassOf zorg:ZorgMember ;
+    rdfs:label "Zorg client" ; skos:prefLabel "Zorg client" ; vault:jsonValue "ZorgClient" ;
+    rdfs:comment "Opens its Zenoh session in client mode: dials a router, listens on nothing (vault:Client). Equals zenohRole client on its ZenohSession." .
+
+zorg:ZorgPeer a owl:Class ;
+    rdfs:subClassOf zorg:ZorgMember ;
+    rdfs:label "Zorg peer" ; skos:prefLabel "Zorg peer" ; vault:jsonValue "ZorgPeer" ;
+    rdfs:comment "Opens its Zenoh session in peer mode (vault:Peer). No instance yet." .
+
+zorg:ZorgBridge a owl:Class ;
+    rdfs:subClassOf zorg:ZorgMember ;
+    rdfs:label "Zorg bridge" ; skos:prefLabel "Zorg bridge" ; vault:jsonValue "ZorgBridge" ;
+    rdfs:comment "Runs a zorg:DeviceBridge: it joins Zorg for devices that speak Zenoh but not vault-events (note4c bridges the TowerX power board)." .
+
+zorg:ZorgEdgeDevice a owl:Class ;
+    rdfs:subClassOf zorg:ZorgMember ;
+    rdfs:label "Zorg edge device" ; skos:prefLabel "Zorg edge device" ; vault:jsonValue "ZorgEdgeDevice" ;
+    rdfs:comment "A member that speaks Zenoh without vault-events: it declares a liveliness token and queryables, nothing more (the ESP32 behind the TowerX power switch). It cannot publish caps, so a bridge or the hub describes it." .
+
+# ---- Services (hosted on a device) ------------------------------------------
+
+zorg:DeviceBridge a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "Device bridge" ; skos:prefLabel "Device bridge" ; vault:jsonValue "DeviceBridge" ;
+    rdfs:comment "A process that answers devices/<id>/manifest and devices/<id>/call/<tool> for Zenoh devices and offers their tools over MCP (zenoh-mcp-device-bridge). IRI vid:<device>-bridge." .
+
+zorg:PowerController a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "Power controller" ; skos:prefLabel "Power controller" ;
+    rdfs:comment "Firmware on an edge device that switches another device's power (the ESP32 behind TowerX). Internal for now: static graph only, nothing advertises it (no jsonValue)." .
+
+zorg:ZMonitor a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "zMonitor" ; skos:prefLabel "zMonitor" ; vault:jsonValue "ZMonitor" ;
+    rdfs:comment "A service with the zMonitoring capability: it observes Zorg health (the sources named by zorg:observes) and presents it to a person. IRI vid:<device>-zmonitor, one per device. It reads; it does not act, so it has no write role in Zorg." .
+
+# ---- Vocabulary: zassimilation --------------------------------------------
+
+zorg:AssimilationStatus a owl:Class ;
+    rdfs:label "Assimilation status" ; skos:prefLabel "Zassimilation status" ;
+    rdfs:comment "Closed vocabulary: where a device is in zassimilation, the onboarding of a device or worker into Zorg." .
+
+zorg:Candidate a zorg:AssimilationStatus, owl:NamedIndividual ;
+    rdfs:label "candidate" ; skos:prefLabel "Candidate" ; vault:jsonValue "Candidate" ;
+    rdfs:comment "Known and wanted, not yet part of Zorg: nothing of it advertises yet, or the vault note is missing." .
+
+zorg:Assimilated a zorg:AssimilationStatus, owl:NamedIndividual ;
+    rdfs:label "assimilated" ; skos:prefLabel "Assimilated" ; vault:jsonValue "Assimilated" ;
+    rdfs:comment "Part of Zorg: described in the ontology and, where it can, advertising." .
+
+zorg:Retired a zorg:AssimilationStatus, owl:NamedIndividual ;
+    rdfs:label "retired" ; skos:prefLabel "Retired" ; vault:jsonValue "Retired" ;
+    rdfs:comment "Was part of Zorg and was taken out. Kept so history and links still resolve." .
+
+# ---- Vocabulary: capability and what a monitor observes -------------------
+
+zorg:Capability a owl:Class ;
+    rdfs:label "Zorg capability" ; skos:prefLabel "Capability" ;
+    rdfs:comment "A closed vocabulary of things a Zorg member or service can do for Zorg as a whole. Not a vault:Skill: a Skill is what a Provider can be asked to do and is part of the Provider shape (providesSkill, domain Provider). A capability is a fact about a member or service, not a request target. One value so far." .
+
+zorg:ZMonitoring a zorg:Capability, owl:NamedIndividual ;
+    rdfs:label "zMonitoring" ; skos:prefLabel "Zorg monitoring" ; vault:jsonValue "ZMonitoring" ;
+    rdfs:comment "Observes Zorg health (presence, liveliness, caps documents, worker snapshots, health checks) and presents it. Its holder is a zorg:ZMonitor; the device that runs it is a zorg:ZMonitorHost." .
+
+zorg:ObservedSource a owl:Class ;
+    rdfs:label "Observed source" ; skos:prefLabel "Observed source" ;
+    rdfs:comment "What a zorg:ZMonitor reads to know the state of Zorg." .
+
+zorg:ObservesPresence a zorg:ObservedSource, owl:NamedIndividual ;
+    rdfs:label "presence" ; skos:prefLabel "Presence tokens" ; vault:jsonValue "ObservesPresence" ;
+    rdfs:comment "Liveliness tokens vault/presence/<device>." .
+
+zorg:ObservesLiveliness a zorg:ObservedSource, owl:NamedIndividual ;
+    rdfs:label "liveliness" ; skos:prefLabel "Liveliness keys" ; vault:jsonValue "ObservesLiveliness" ;
+    rdfs:comment "Other liveliness tokens a member lists in zorg:livelinessKey (devices/towerx-power, vault/workers/<id>)." .
+
+zorg:ObservesCaps a zorg:ObservedSource, owl:NamedIndividual ;
+    rdfs:label "caps" ; skos:prefLabel "Caps documents" ; vault:jsonValue "ObservesCaps" ;
+    rdfs:comment "Caps v2 documents on vault/caps/<device>." .
+
+zorg:ObservesWorkerSnapshots a zorg:ObservedSource, owl:NamedIndividual ;
+    rdfs:label "worker snapshots" ; skos:prefLabel "Worker snapshots" ; vault:jsonValue "ObservesWorkerSnapshots" ;
+    rdfs:comment "Doorbell worker snapshots on vault/workers/<workerId>." .
+
+zorg:ObservesHealthChecks a zorg:ObservedSource, owl:NamedIndividual ;
+    rdfs:label "health checks" ; skos:prefLabel "Health checks" ; vault:jsonValue "ObservesHealthChecks" ;
+    rdfs:comment "zorg:HealthCheck nodes in caps documents, and probes the monitor runs itself." .
+
+# ---- Vocabulary: health -----------------------------------------------------
+
+zorg:ProbeKind a owl:Class ;
+    rdfs:label "Probe kind" ; skos:prefLabel "Probe kind" ;
+    rdfs:comment "How a health check looked at its target." .
+
+zorg:LivelinessProbe a zorg:ProbeKind, owl:NamedIndividual ;
+    rdfs:label "liveliness" ; skos:prefLabel "Liveliness token" ; vault:jsonValue "LivelinessProbe" ;
+    rdfs:comment "Is the Zenoh liveliness token there? (devices/towerx-power)." .
+
+zorg:PresenceProbe a zorg:ProbeKind, owl:NamedIndividual ;
+    rdfs:label "presence" ; skos:prefLabel "Presence token" ; vault:jsonValue "PresenceProbe" ;
+    rdfs:comment "Is vault/presence/<device> there?" .
+
+zorg:HttpHealthProbe a zorg:ProbeKind, owl:NamedIndividual ;
+    rdfs:label "HTTP health" ; skos:prefLabel "HTTP /health" ; vault:jsonValue "HttpHealthProbe" ;
+    rdfs:comment "GET /health on an HTTP endpoint (a chat proxy)." .
+
+zorg:TcpConnectProbe a zorg:ProbeKind, owl:NamedIndividual ;
+    rdfs:label "TCP connect" ; skos:prefLabel "TCP connect" ; vault:jsonValue "TcpConnectProbe" ;
+    rdfs:comment "Does a TCP connection to the port open? (the plain zenohd of note4c)." .
+
+zorg:ZenohQueryProbe a zorg:ProbeKind, owl:NamedIndividual ;
+    rdfs:label "Zenoh query" ; skos:prefLabel "Zenoh query" ; vault:jsonValue "ZenohQueryProbe" ;
+    rdfs:comment "Does a Zenoh get on the key answer in time? (devices/towerx-power/call/status)." .
+
+zorg:HealthState a owl:Class ;
+    rdfs:label "Health state" ; skos:prefLabel "Health state" ;
+    rdfs:comment "Result of one health check." .
+
+zorg:Healthy a zorg:HealthState, owl:NamedIndividual ;
+    rdfs:label "healthy" ; skos:prefLabel "Healthy" ; vault:jsonValue "Healthy" ;
+    rdfs:comment "The probe succeeded." .
+
+zorg:Unhealthy a zorg:HealthState, owl:NamedIndividual ;
+    rdfs:label "unhealthy" ; skos:prefLabel "Unhealthy" ; vault:jsonValue "Unhealthy" ;
+    rdfs:comment "The probe ran and failed." .
+
+zorg:HealthUnknown a zorg:HealthState, owl:NamedIndividual ;
+    rdfs:label "unknown" ; skos:prefLabel "Unknown" ; vault:jsonValue "HealthUnknown" ;
+    rdfs:comment "The probe could not decide (no session, timed out before an answer). Omit the node instead when nothing was tried." .
+
+zorg:HealthCheck a owl:Class ;
+    rdfs:subClassOf vault:Snapshot ;
+    rdfs:label "Health check" ; skos:prefLabel "Health check" ; vault:jsonValue "HealthCheck" ;
+    rdfs:comment "One observation of whether a device or a hosted service is healthy at observedAt. vault:snapshotOf is the checked thing (a device, a router, a worker), vault:publishedOn the device that looked. IRI is the checked thing's IRI plus -health, so there is one current check per thing; a newer one replaces it." .
+
+# ---- Properties --------------------------------------------------------------
+
+zorg:assimilationStatus a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "assimilation status" ; rdfs:domain zorg:ZorgMember ; rdfs:range zorg:AssimilationStatus ;
+    vault:jsonField "assimilationStatus" ;
+    rdfs:comment "Where the device is in zassimilation. Exactly one on every member." .
+
+zorg:assimilatedOn a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "assimilated on" ; rdfs:domain zorg:ZorgMember ; rdfs:range xsd:date ;
+    rdfs:comment "Date the device became part of Zorg (or was retired, with Retired). Internal: static graph only. Left out when no note records the date." .
+
+zorg:livelinessKey a owl:DatatypeProperty ;
+    rdfs:label "liveliness key" ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:ZorgMember vault:HostedService ) ] ; rdfs:range xsd:string ;
+    vault:jsonField "livelinessKeys" ;
+    rdfs:comment "A Zenoh liveliness key whose token means this device or service is alive (vault/presence/towerx, devices/towerx-power, vault/workers/towerx-grok). Many are allowed. A watcher subscribes to these keys instead of hard-coding them." .
+
+zorg:bridgedBy a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "bridged by" ; rdfs:domain zorg:ZorgEdgeDevice ; rdfs:range zorg:DeviceBridge ;
+    vault:jsonField "bridgedBy" ;
+    rdfs:comment "The bridge that answers this edge device's queryables. devices.json calls it via." .
+
+zorg:controls a owl:ObjectProperty ;
+    rdfs:label "controls" ; rdfs:domain zorg:PowerController ; rdfs:range vault:Device ;
+    rdfs:comment "The device whose power this controller switches. Internal." .
+
+zorg:poweredVia a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "powered via" ; rdfs:domain vault:Device ; rdfs:range zorg:PowerController ;
+    owl:inverseOf zorg:controls ;
+    rdfs:comment "The power controller that can switch this device on and off. Internal." .
+
+zorg:hasCapability a owl:ObjectProperty ;
+    rdfs:label "has capability" ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:ZorgMember vault:HostedService ) ] ; rdfs:range zorg:Capability ;
+    vault:jsonField "capabilities" ;
+    rdfs:comment "A Zorg capability of this member or service (zorg:ZMonitoring)." .
+
+zorg:observes a owl:ObjectProperty ;
+    rdfs:label "observes" ; rdfs:domain zorg:ZMonitor ; rdfs:range zorg:ObservedSource ;
+    vault:jsonField "observes" ;
+    rdfs:comment "A source this monitor reads. List only sources it reads today." .
+
+zorg:implementedBy a owl:ObjectProperty ;
+    rdfs:label "implemented by" ; rdfs:domain vault:HostedService ; rdfs:range vault:Software ;
+    rdfs:comment "The program that implements this service (vid:vaulthome for the zMonitor on the S24). Internal: the caps software inventory says what runs; this says what is meant to." .
+
+zorg:probeKind a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "probe kind" ; rdfs:domain zorg:HealthCheck ; rdfs:range zorg:ProbeKind ;
+    vault:jsonField "probeKind" ;
+    rdfs:comment "How the check looked." .
+
+zorg:probeTarget a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "probe target" ; rdfs:domain zorg:HealthCheck ; rdfs:range xsd:string ;
+    vault:jsonField "probeTarget" ;
+    rdfs:comment "The key, locator or URL probed, without credentials (devices/towerx-power, tcp/n910c.tailf52603.ts.net:7447). Optional." .
+
+zorg:healthState a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "health state" ; rdfs:domain zorg:HealthCheck ; rdfs:range zorg:HealthState ;
+    vault:jsonField "healthState" ;
+    rdfs:comment "What the check found. Live: stored on no static instance." ;
+    vault:liveValue true ;
+    vault:liveSource "The probe named by probeKind, run by the device that publishes the node." .

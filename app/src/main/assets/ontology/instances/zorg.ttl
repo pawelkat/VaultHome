@@ -1,0 +1,30 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Zorg services that no other instance file holds (slice 9, ontology/zorg.ttl): the device bridge on note4c and
+# the zMonitor on the S24 Ultra. Routers, hub and agents are in sync.ttl, workers in workers.ttl.
+# Local names: <device>-bridge, <device>-zmonitor (one each per device, checked by shapes/zorg-members.shacl.ttl).
+
+# zenoh-mcp-device-bridge, running in the Ubuntu proot beside zenohd on note4c. Sources: vault note
+# Notes/Zenoh MCP Device Bridge.md (deployed on note4c 2026-11-22; answers devices/towerx-power/manifest and
+# devices/towerx-power/call/{status,power_on,power_off}). The ESP32 itself only declares the liveliness token
+# devices/towerx-power. The bridge declares no liveliness key of its own that a note records, so none is listed.
+vid:note4c-bridge a zorg:DeviceBridge ;
+    rdfs:label "zenoh-mcp-device-bridge on note4c" ;
+    vault:hostedOn vid:note4c ;
+    zorg:implementedBy vid:zenoh-mcp-device-bridge .
+
+# VaultHome's Devices view (Providers page, Settings): reads presence tokens (vault/presence/*), the TowerX power
+# liveliness token, caps documents (vault/caps/<device>) and the doorbell worker snapshots (vault/workers/*).
+# Checked in VaultHome main 3abb05a: EventSyncService watchTokens (TowerXKeys.WATCH, Presence.WILDCARD,
+# WorkerSnapshot.WILDCARD), ProviderMonitor, DevicesScreen. It does not yet read zorg:HealthCheck nodes, so
+# ObservesHealthChecks is not listed. Its own /health probes (DeviceProbe) are the nearest thing today.
+# TODO (VaultHome): build the Devices view from this graph (SPARQL), then add ObservesHealthChecks.
+vid:s24-zmonitor a zorg:ZMonitor ;
+    rdfs:label "VaultHome Devices view (zMonitor on the S24 Ultra)" ;
+    vault:hostedOn vid:s24 ;
+    zorg:hasCapability zorg:ZMonitoring ;
+    zorg:observes zorg:ObservesPresence, zorg:ObservesLiveliness, zorg:ObservesCaps, zorg:ObservesWorkerSnapshots ;
+    zorg:implementedBy vid:vaulthome .
