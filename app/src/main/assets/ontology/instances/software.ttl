@@ -12,6 +12,10 @@ vid:grok-cli a vault:Software ;
     rdfs:label "grok CLI" ;
     rdfs:comment "The grok command. grok --version prints a first line 'grok <version> (<hash>) [<channel>]'. Confirmed on TowerX for 1.0.106 on 2026-12-08." .
 
+vid:vault-ontology a vault:Software ;
+    rdfs:label "vault-ontology (this repository)" ;
+    rdfs:comment "The ontology, shapes, JSON-LD contexts and instances in pawelkat/vault-ontology, and the copy in the vault under Ontology/. A drift finding names it when an entity runs an older ontology commit than main. No release is recorded." .
+
 vid:vault-events a vault:Software ;
     rdfs:label "vault-events" ;
     rdfs:comment "The vault-events binary that hosts doorbell workers. Its build string is vault-events <semver>+<short sha>. No targetRelease points here." .

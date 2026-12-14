@@ -29,6 +29,16 @@
 #  - Local names are unique across ns# and zorg# so that one JSON-LD context can hold both (checked by the
 #    generator).
 #
+# Agents and access (slice 10, additive): zorg:ZorgEntity is the common superclass of everything that can be a
+# member of Zorg and carries assimilationStatus, assimilatedOn and livelinessKey. It has two branches: zorg:ZorgMember
+# (hardware, a vault:Device) and zorg:ZorgAgent (a software actor hosted on a device: zorg:IntelligentAgent for
+# LLM-driven agents, zorg:ToolWorker for deterministic workers). "Worker" stays the name of the doorbell protocol
+# role (vault:Worker, how an agent is called); an agent is related to its worker with zorg:runsAsWorker and does not
+# replace it. zorg:ControlPath says which host can reach which entity, how (zorg:via) and with what authority
+# (zorg:grants); zorg:controllableBy is the target-to-host shortcut. Agents inherit the access of their host.
+# zorg:DriftFinding is a minimal record of "this entity runs something other than expected", written by hand or by
+# the bot into a static TTL. Expectations, release publishing and update recipes are deliberately not modelled.
+#
 # Terms: zorg:Candidate / zorg:Assimilated / zorg:Retired are the three states of zassimilation, the
 # onboarding of a device or worker into Zorg. zorg:ZMonitoring is the capability "observes Zorg health and
 # shows it"; zorg:ZMonitor is the hosted service that has it (VaultHome's Devices view on the S24 Ultra).
@@ -107,8 +117,12 @@ zorg:MicrocontrollerBoard a owl:Class ;
 
 # ---- Role: what a device does in Zorg --------------------------------------
 
+zorg:ZorgEntity a owl:Class ;
+    rdfs:label "Zorg entity" ; skos:prefLabel "Zorg entity" ; vault:jsonValue "ZorgEntity" ;
+    rdfs:comment "Anything that is, was, or is about to be part of Zorg: a device (zorg:ZorgMember) or a software actor (zorg:ZorgAgent). Carries zassimilation (assimilationStatus, assimilatedOn) and liveliness (livelinessKey). Abstract: use a subclass. A SPARQL consumer lists entities with ?e a/rdfs:subClassOf* zorg:ZorgEntity and still lists only devices with zorg:ZorgMember." .
+
 zorg:ZorgMember a owl:Class ;
-    rdfs:subClassOf vault:Device ;
+    rdfs:subClassOf vault:Device, zorg:ZorgEntity ;
     rdfs:label "Zorg member" ; skos:prefLabel "Zorg member" ; vault:jsonValue "ZorgMember" ;
     rdfs:comment "A device that is, was, or is about to be part of Zorg. Which of those is zorg:assimilationStatus. A device that is not (yet) a member is only a vault:Device or a vault:InventoryItem. Abstract: a member has at least one role subclass." .
 
@@ -157,6 +171,23 @@ zorg:ZorgEdgeDevice a owl:Class ;
     rdfs:label "Zorg edge device" ; skos:prefLabel "Zorg edge device" ; vault:jsonValue "ZorgEdgeDevice" ;
     rdfs:comment "A member that speaks Zenoh without vault-events: it declares a liveliness token and queryables, nothing more (the ESP32 behind the TowerX power switch). It cannot publish caps, so a bridge or the hub describes it." .
 
+# ---- Agents: software actors ---------------------------------------------------
+
+zorg:ZorgAgent a owl:Class ;
+    rdfs:subClassOf zorg:ZorgEntity, vault:HostedService ;
+    rdfs:label "Zorg agent" ; skos:prefLabel "Zorg agent" ; vault:jsonValue "ZorgAgent" ;
+    rdfs:comment "A software actor in Zorg: it takes jobs (usually as a doorbell worker) and does something with them. It is vault:hostedOn exactly one device and inherits that device's access to other entities (see zorg:ControlPath). IRI vid:agent-<workerId> for an agent that runs as a doorbell worker. Abstract: use a subclass." .
+
+zorg:IntelligentAgent a owl:Class ;
+    rdfs:subClassOf zorg:ZorgAgent ;
+    rdfs:label "Intelligent agent" ; skos:prefLabel "Intelligent agent" ; vault:jsonValue "IntelligentAgent" ;
+    rdfs:comment "An LLM-driven agent that decides its own steps: a Grok Build instance (runner GrokCli) or the Strands coding agent (runner StrandsAgent). The kind of agent that can be asked to fix or modify another entity, when its host has an Administer path to it." .
+
+zorg:ToolWorker a owl:Class ;
+    rdfs:subClassOf zorg:ZorgAgent ;
+    rdfs:label "Tool worker" ; skos:prefLabel "Tool worker" ; vault:jsonValue "ToolWorker" ;
+    rdfs:comment "A deterministic worker that performs one fixed kind of job and does not plan (the LlamaSwitch model switcher). Not asked to fix or modify other entities." .
+
 # ---- Services (hosted on a device) ------------------------------------------
 
 zorg:DeviceBridge a owl:Class ;
@@ -196,11 +227,15 @@ zorg:Retired a zorg:AssimilationStatus, owl:NamedIndividual ;
 
 zorg:Capability a owl:Class ;
     rdfs:label "Zorg capability" ; skos:prefLabel "Capability" ;
-    rdfs:comment "A closed vocabulary of things a Zorg member or service can do for Zorg as a whole. Not a vault:Skill: a Skill is what a Provider can be asked to do and is part of the Provider shape (providesSkill, domain Provider). A capability is a fact about a member or service, not a request target. One value so far." .
+    rdfs:comment "A closed vocabulary of things a Zorg member or service can do for Zorg as a whole. Not a vault:Skill: a Skill is what a Provider can be asked to do and is part of the Provider shape (providesSkill, domain Provider). A capability is a fact about a member or service, not a request target. Two values: ZMonitoring and Maintenance." .
 
 zorg:ZMonitoring a zorg:Capability, owl:NamedIndividual ;
     rdfs:label "zMonitoring" ; skos:prefLabel "Zorg monitoring" ; vault:jsonValue "ZMonitoring" ;
     rdfs:comment "Observes Zorg health (presence, liveliness, caps documents, worker snapshots, health checks) and presents it. Its holder is a zorg:ZMonitor; the device that runs it is a zorg:ZMonitorHost." .
+
+zorg:Maintenance a zorg:Capability, owl:NamedIndividual ;
+    rdfs:label "maintenance" ; skos:prefLabel "Maintenance" ; vault:jsonValue "Maintenance" ;
+    rdfs:comment "Can fix or modify other Zorg entities. Held by a zorg:ZorgAgent, normally an IntelligentAgent, whose host has a zorg:ControlPath granting zorg:Administer. What it actually reached is a zorg:MaintenanceCheck next to the capability." .
 
 zorg:ObservedSource a owl:Class ;
     rdfs:label "Observed source" ; skos:prefLabel "Observed source" ;
@@ -276,17 +311,17 @@ zorg:HealthCheck a owl:Class ;
 # ---- Properties --------------------------------------------------------------
 
 zorg:assimilationStatus a owl:ObjectProperty, owl:FunctionalProperty ;
-    rdfs:label "assimilation status" ; rdfs:domain zorg:ZorgMember ; rdfs:range zorg:AssimilationStatus ;
+    rdfs:label "assimilation status" ; rdfs:domain zorg:ZorgEntity ; rdfs:range zorg:AssimilationStatus ;
     vault:jsonField "assimilationStatus" ;
-    rdfs:comment "Where the device is in zassimilation. Exactly one on every member." .
+    rdfs:comment "Where the device is in zassimilation. Exactly one on every member and every agent." .
 
 zorg:assimilatedOn a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "assimilated on" ; rdfs:domain zorg:ZorgMember ; rdfs:range xsd:date ;
+    rdfs:label "assimilated on" ; rdfs:domain zorg:ZorgEntity ; rdfs:range xsd:date ;
     rdfs:comment "Date the device became part of Zorg (or was retired, with Retired). Internal: static graph only. Left out when no note records the date." .
 
 zorg:livelinessKey a owl:DatatypeProperty ;
     rdfs:label "liveliness key" ;
-    rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:ZorgMember vault:HostedService ) ] ; rdfs:range xsd:string ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:ZorgEntity vault:HostedService ) ] ; rdfs:range xsd:string ;
     vault:jsonField "livelinessKeys" ;
     rdfs:comment "A Zenoh liveliness key whose token means this device or service is alive (vault/presence/towerx, devices/towerx-power, vault/workers/towerx-grok). Many are allowed. A watcher subscribes to these keys instead of hard-coding them." .
 
@@ -306,9 +341,9 @@ zorg:poweredVia a owl:ObjectProperty, owl:FunctionalProperty ;
 
 zorg:hasCapability a owl:ObjectProperty ;
     rdfs:label "has capability" ;
-    rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:ZorgMember vault:HostedService ) ] ; rdfs:range zorg:Capability ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:ZorgEntity vault:HostedService ) ] ; rdfs:range zorg:Capability ;
     vault:jsonField "capabilities" ;
-    rdfs:comment "A Zorg capability of this member or service (zorg:ZMonitoring)." .
+    rdfs:comment "A Zorg capability of this member, agent or service (zorg:ZMonitoring on a member or a zMonitor, zorg:Maintenance on an agent)." .
 
 zorg:observes a owl:ObjectProperty ;
     rdfs:label "observes" ; rdfs:domain zorg:ZMonitor ; rdfs:range zorg:ObservedSource ;
@@ -335,3 +370,167 @@ zorg:healthState a owl:ObjectProperty, owl:FunctionalProperty ;
     rdfs:comment "What the check found. Live: stored on no static instance." ;
     vault:liveValue true ;
     vault:liveSource "The probe named by probeKind, run by the device that publishes the node." .
+
+# ---- Agents: properties and the maintenance snapshot -------------------------
+
+zorg:runsAsWorker a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "runs as worker" ; rdfs:domain zorg:ZorgAgent ; rdfs:range vault:Worker ;
+    rdfs:comment "The doorbell vault:Worker through which this agent is called (vid:worker-towerx-grok for vid:agent-towerx-grok). The worker is the protocol role, the agent is the actor behind it; both are hostedOn the same device, and the agent IRI is vid:agent- plus the workerId. The worker node may be absent from instances/workers.ttl (the registry lists the workers that run today and has no entry for towerx-coding-agent). Internal." .
+
+zorg:MaintenanceCheck a owl:Class ;
+    rdfs:subClassOf vault:Snapshot ;
+    rdfs:label "Maintenance check" ; skos:prefLabel "Maintenance check" ; vault:jsonValue "MaintenanceCheck" ;
+    rdfs:comment "One observation of which entities an agent with the zorg:Maintenance capability could actually reach at observedAt (for an SSH path: ssh -o BatchMode=yes <target> true succeeded). vault:snapshotOf is the agent, vault:publishedOn the device that probed. IRI is the agent's IRI plus -maintenance, so there is one current check per agent; a newer one replaces it. A ControlPath without a recent successful check is declared but unproven." .
+
+zorg:reachedTarget a owl:ObjectProperty ;
+    rdfs:label "reached target" ; rdfs:domain zorg:MaintenanceCheck ; rdfs:range zorg:ZorgEntity ;
+    vault:jsonField "reachedTargets" ;
+    rdfs:comment "An entity the agent reached in this check. Many. Live: stored on no static instance." ;
+    vault:liveValue true ;
+    vault:liveSource "The probe the agent ran against each target its host has a zorg:ControlPath to." .
+
+zorg:unreachedTarget a owl:ObjectProperty ;
+    rdfs:label "unreached target" ; rdfs:domain zorg:MaintenanceCheck ; rdfs:range zorg:ZorgEntity ;
+    vault:jsonField "unreachedTargets" ;
+    rdfs:comment "An entity the agent tried and could not reach in this check. Many; omit when none failed. Live." ;
+    vault:liveValue true ;
+    vault:liveSource "The same probe as reachedTarget, when it failed." .
+
+# ---- Access: who can reach what ----------------------------------------------
+# Internal (no vault:jsonField / jsonValue): the paths are static facts in instances/*.ttl. What an agent really
+# reached is advertised through zorg:MaintenanceCheck.
+
+zorg:AccessMethod a owl:Class ;
+    rdfs:label "Access method" ; skos:prefLabel "Access method" ;
+    rdfs:comment "Closed vocabulary: the channel a zorg:ControlPath uses." .
+
+zorg:SSH a zorg:AccessMethod, owl:NamedIndividual ;
+    rdfs:label "SSH" ; skos:prefLabel "SSH" ;
+    rdfs:comment "A shell over SSH with a public key (note4c's Termux sshd on port 8022; TowerX's ssh.service on port 22)." .
+
+zorg:USBSerial a zorg:AccessMethod, owl:NamedIndividual ;
+    rdfs:label "USB serial" ; skos:prefLabel "USB serial" ;
+    rdfs:comment "A USB cable between two devices, used as a serial port (the TowerX power board on a USB-C cable to TowerX, a CP2102 /dev/ttyUSB0). Only usable while the host is up." .
+
+zorg:ZenohMCP a zorg:AccessMethod, owl:NamedIndividual ;
+    rdfs:label "Zenoh MCP" ; skos:prefLabel "Zenoh MCP" ;
+    rdfs:comment "The tools a zorg:DeviceBridge offers: Zenoh queryables devices/<id>/call/<tool>, also as MCP over HTTP. The path runs through the bridge, so from is the bridge's host and any Zorg member that can reach the bridge can call it." .
+
+zorg:ADB a zorg:AccessMethod, owl:NamedIndividual ;
+    rdfs:label "ADB" ; skos:prefLabel "ADB" ;
+    rdfs:comment "Android Debug Bridge, over USB or Wi-Fi." .
+
+zorg:AccessGrant a owl:Class ;
+    rdfs:label "Access grant" ; skos:prefLabel "Access grant" ;
+    rdfs:comment "Closed vocabulary: what a zorg:ControlPath lets the host do to its target. A path may list several; none implies another." .
+
+zorg:Observe a zorg:AccessGrant, owl:NamedIndividual ;
+    rdfs:label "observe" ; skos:prefLabel "Observe" ;
+    rdfs:comment "Read its state (a status call, a read-only shell)." .
+
+zorg:Power a zorg:AccessGrant, owl:NamedIndividual ;
+    rdfs:label "power" ; skos:prefLabel "Power" ;
+    rdfs:comment "Switch it on or off." .
+
+zorg:Administer a zorg:AccessGrant, owl:NamedIndividual ;
+    rdfs:label "administer" ; skos:prefLabel "Administer" ;
+    rdfs:comment "Change it: install, update, configure, restart. The grant an agent needs to fix or modify the target." .
+
+zorg:ControlPath a owl:Class ;
+    rdfs:label "Control path" ; skos:prefLabel "Control path" ;
+    rdfs:comment "A reified access link: host zorg:from can reach entity zorg:target over zorg:via and may do what zorg:grants says. One node per host, target and method, so a pair with two ways in has two nodes (TowerX and the power board: USB serial, and Zenoh MCP through note4c). IRI vid:control-<from>-<target>-<via lower case>. It names the credential, never holds it (zorg:credentialRef). Declared, not proven: a zorg:MaintenanceCheck says what was really reached. Internal: static graph only." .
+
+zorg:from a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "from" ; rdfs:domain zorg:ControlPath ; rdfs:range vault:Device ;
+    rdfs:comment "The host the path starts on: a Zorg host (an agent on it inherits the access). For zorg:ZenohMCP it is the host of the bridge." .
+
+zorg:target a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "target" ; rdfs:domain zorg:ControlPath ; rdfs:range zorg:ZorgEntity ;
+    rdfs:comment "The entity the path reaches: a device or an agent." .
+
+zorg:via a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "via" ; rdfs:domain zorg:ControlPath ; rdfs:range zorg:AccessMethod ;
+    rdfs:comment "The channel: SSH, USBSerial, ZenohMCP or ADB." .
+
+zorg:grants a owl:ObjectProperty ;
+    rdfs:label "grants" ; rdfs:domain zorg:ControlPath ; rdfs:range zorg:AccessGrant ;
+    rdfs:comment "What the path lets the host do: Observe, Power, Administer. At least one." .
+
+zorg:credentialRef a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "credential reference" ; rdfs:domain zorg:ControlPath ; rdfs:range xsd:string ;
+    rdfs:comment "The NAME of the credential the host uses (a key file such as ~/.ssh/id_ed25519) or its fingerprint (SHA256:...). Never key material, a password or a token: shapes reject anything that is not a plain name. Optional." .
+
+zorg:accessEndpoint a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "access endpoint" ; rdfs:domain zorg:ControlPath ; rdfs:range xsd:string ;
+    rdfs:comment "Where the path connects, as a URI without a password: ssh://u0_a165@100.79.23.65:8022, http://100.79.23.65:8077/mcp. Optional; a USB path has none." .
+
+zorg:controllableBy a owl:ObjectProperty ;
+    rdfs:label "controllable by" ; rdfs:domain zorg:ZorgEntity ; rdfs:range vault:Device ;
+    rdfs:comment "Shortcut, target to host: ?t zorg:controllableBy ?h holds exactly when a zorg:ControlPath has from ?h and target ?t. Derivable, and asserted next to the paths because validation runs with inference none (tests/test_zorg.py checks both directions). Says nothing about authority: read the path's zorg:grants. Agents inherit access through their host: an agent ?a can administer ?x when ?a vault:hostedOn ?h . ?p a zorg:ControlPath ; zorg:from ?h ; zorg:target ?x ; zorg:grants zorg:Administer." .
+
+# ---- Drift: a minimal finding record -------------------------------------------
+# Not a model of expectations. Nothing here says what an entity should run, where releases come from or how to
+# update it: the bot that notices a difference records it in a static TTL (instances-style file in the vault).
+
+zorg:DriftFinding a owl:Class ;
+    rdfs:subClassOf vault:Snapshot ;
+    rdfs:label "Drift finding" ; skos:prefLabel "Drift finding" ;
+    rdfs:comment "A note that one Zorg entity is stale: for driftSubject it runs observedVersion while expectedVersion was expected (for example main of a repository, or the ontology). Written by hand or by the bot into a static TTL; internal, nothing advertises it. IRI vid:drift-<target>-<subject>; a newer finding for the same pair replaces the old one." .
+
+zorg:driftTarget a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:subPropertyOf vault:snapshotOf ;
+    rdfs:label "drift target" ; rdfs:domain zorg:DriftFinding ; rdfs:range zorg:ZorgEntity ;
+    rdfs:comment "The stale entity." .
+
+zorg:driftSubject a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "drift subject" ; rdfs:domain zorg:DriftFinding ; rdfs:range vault:Software ;
+    rdfs:comment "What is stale on the target: the IRI of a vault:Software node (vid:vault-events, vid:vaulthome, vid:llama-server, vid:grok-cli, vid:vault-ontology, ...). Exactly one." .
+
+zorg:observedVersion a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "observed version" ; rdfs:domain zorg:DriftFinding ; rdfs:range xsd:string ;
+    rdfs:comment "What the target runs: a commit sha or a version string. Optional: omit when it could not be read." .
+
+zorg:expectedVersion a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "expected version" ; rdfs:domain zorg:DriftFinding ; rdfs:range xsd:string ;
+    rdfs:comment "What the finder compared against (the main head of the repository at detectedAt). Optional. The ontology does not say where it comes from." .
+
+zorg:detectedAt a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:subPropertyOf vault:observedAt ;
+    rdfs:label "detected at" ; rdfs:domain zorg:DriftFinding ; rdfs:range xsd:dateTime ;
+    rdfs:comment "When the finding was made." .
+
+zorg:recommendedAgent a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "recommended agent" ; rdfs:domain zorg:DriftFinding ;
+    rdfs:comment "The agent best placed to update the target (its host has an Administer ControlPath to it). Optional. The value is an IRI of either the agent (vid:agent-towerx-grok) or the doorbell worker it runs as (vid:worker-towerx-grok); a consumer resolves a worker to its agent with ?agent zorg:runsAsWorker ?worker. The range is left open on purpose (ZorgAgent or vault:Worker)." .
+
+zorg:recommendation a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "recommendation" ; rdfs:domain zorg:DriftFinding ; rdfs:range xsd:string ;
+    rdfs:comment "Free text: what to fix and how. Optional. No secrets." .
+
+zorg:DriftState a owl:Class ;
+    rdfs:label "Drift state" ; skos:prefLabel "Drift state" ;
+    rdfs:comment "Closed vocabulary: how an entity's observed version compares with the expected one." .
+
+zorg:Current a zorg:DriftState, owl:NamedIndividual ;
+    rdfs:label "current" ; skos:prefLabel "Current" ;
+    rdfs:comment "Observed equals expected: nothing to fix. A finding with this state is a record that a check passed." .
+
+zorg:Behind a zorg:DriftState, owl:NamedIndividual ;
+    rdfs:label "behind" ; skos:prefLabel "Behind" ;
+    rdfs:comment "Observed is an ancestor of expected: the entity needs updating." .
+
+zorg:Diverged a zorg:DriftState, owl:NamedIndividual ;
+    rdfs:label "diverged" ; skos:prefLabel "Diverged" ;
+    rdfs:comment "Observed is not an ancestor of expected (a local build or another branch): look before updating." .
+
+zorg:Unknown a zorg:DriftState, owl:NamedIndividual ;
+    rdfs:label "unknown" ; skos:prefLabel "Unknown" ;
+    rdfs:comment "The check could not decide (target unreachable, version unreadable). Not zorg:HealthUnknown, which is a health state." .
+
+zorg:driftState a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "drift state" ; rdfs:domain zorg:DriftFinding ; rdfs:range zorg:DriftState ;
+    rdfs:comment "Current, Behind, Diverged or Unknown. Optional." .
+
+zorg:commitsBehind a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "commits behind" ; rdfs:domain zorg:DriftFinding ; rdfs:range xsd:integer ;
+    rdfs:comment "How many commits the observed version lacks compared with the expected one (zero or more). Optional; meaningful with Behind." .

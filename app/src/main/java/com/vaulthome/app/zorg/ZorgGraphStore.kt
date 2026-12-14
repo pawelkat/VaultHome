@@ -11,8 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
- * The Zorg member model behind the Devices page: the bundled ontology (plus Zorg-aware vault `Ontology/` overlays)
- * loaded into the build's query engine, queried once per [reload]. Loads in the background at start.
+ * The Zorg member model behind the Devices page: the bundled ontology (plus Zorg-aware vault `Ontology/` overlays and
+ * the vault's drift findings file) loaded into the build's query engine, queried once per [reload]. Loads in the
+ * background at start.
  */
 class ZorgGraphStore(context: Context, private val vaultStore: VaultStore) {
     private val app = context.applicationContext
@@ -30,14 +31,17 @@ class ZorgGraphStore(context: Context, private val vaultStore: VaultStore) {
         val open: (String) -> String = { p -> app.assets.open(p).use { it.readBytes().toString(Charsets.UTF_8) } }
         return try {
             val bundled = ZorgOntologyAssets.bundled(open)
+            val source = VaultOntologySource(app, vaultStore)
             val vault = runCatching {
-                VaultOntologySource(app, vaultStore).files()
+                source.files()
                     .filter { f -> ZorgOntologyAssets.FILES.any { f.path in ZorgOntologyAssets.vaultNames(it) } }
                     .associate { it.path to it.read() }
             }.getOrDefault(emptyMap())
             val overlay = ZorgOntologyAssets.overlay(bundled, vault)
-            val engine = ZorgEngines.create(app, overlay.files)
-            ZorgModel.build(engine, ZorgOntologyAssets.pinned(open), overlay.replaced)
+            // Drift findings: the vault's Ontology/findings/zorg-drift.ttl, loaded into the same in-memory graph. Missing = none.
+            val drift = ZorgDrift.source(runCatching { source.readFile(ZorgDrift.VAULT_PATH) }.getOrNull())
+            val engine = ZorgEngines.create(app, overlay.files + listOfNotNull(drift.file))
+            ZorgModel.build(engine, ZorgOntologyAssets.pinned(open), overlay.replaced, drift.name, drift.problem)
         } catch (e: Exception) {
             ZorgModel.EMPTY.copy(problem = "Zorg graph did not load: ${e.message}")
         }

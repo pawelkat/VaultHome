@@ -1,0 +1,119 @@
+# Zorg drift findings. Generated 2026-12-14T17:45:00+01:00 (Europe/Zurich) by the detect-stale-zorg-members skill (Koder, read-only dry run).
+# This file is replaced on every run. Reference heads: VaultSearch b209154, VaultHome 0eda8b8, vault-ontology 64da8f5,
+# strands-agent 188a392, ZenohMcpDeviceBridge 6eb422c, ggml-org/llama.cpp master (compared from 1579b0254).
+# Checked and Current (no finding written): towerx coding agent (strands-agent 188a392 = main), VaultHome bundled ontology (PINNED 64da8f5 = main).
+# A finding is written for Behind, Diverged and Unknown. The state and the commit count are in zorg:recommendation text.
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+vid:drift-box-vault-events a zorg:DriftFinding ;
+    rdfs:label "box: vault-events is 4 commits behind VaultSearch main" ;
+    zorg:driftTarget vid:box ;
+    zorg:driftSubject vid:vault-events ;
+    zorg:observedVersion "0.1.0+2340fd9" ;
+    zorg:expectedVersion "0.1.0+b209154" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendation "Behind by 4 commits (doorbell sessionRef, doorbell-put --wait). Build VaultSearch main and replace the box hub binary from a shell on the box itself; the hub restarts, so sync pauses briefly. Needs Pawel's OK first." .
+
+vid:drift-towerx-vault-events a zorg:DriftFinding ;
+    rdfs:label "towerx: vault-events (agent and four workers) is 4 commits behind VaultSearch main" ;
+    zorg:driftTarget vid:towerx ;
+    zorg:driftSubject vid:vault-events ;
+    zorg:observedVersion "0.1.0+2340fd9" ;
+    zorg:expectedVersion "0.1.0+b209154" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendedAgent vid:worker-towerx-grok ;
+    zorg:recommendation "Behind by 4 commits. towerx-grok runs on the same host and is online: build VaultSearch main there. Restarting vault-events also restarts the worker doing the job, so the final restart has to be a detached step; towerx-coding-agent is a separate process and can do the restart instead. Needs Pawel's OK first." .
+
+vid:drift-towerx-ontology a zorg:DriftFinding ;
+    rdfs:label "towerx: workers run with ontology ee5e6e5, vault-ontology main is 18 commits ahead" ;
+    zorg:driftTarget vid:towerx ;
+    zorg:driftSubject vid:vault-ontology ;
+    zorg:observedVersion "0.1.0+ee5e6e5" ;
+    zorg:expectedVersion "64da8f5" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendedAgent vid:worker-towerx-grok ;
+    zorg:recommendation "Behind by 18 commits (core.ttl, doorbell.ttl, caps-v2 and request schemas changed). Reported by towerx-qwen, towerx-llama, towerx-grok and towerx-coding-agent. The ontology is bundled in the binaries, so it moves with the vault-events and strands-agent rebuilds; the strands-agent main head 188a392 still reports ee5e6e5, so an ontology bump there is a code change, not a redeploy. Unverified: which ontology commit VaultSearch b209154 bundles." .
+
+vid:drift-nitro5-vault-events a zorg:DriftFinding ;
+    rdfs:label "nitro5: vault-events is 60 commits behind VaultSearch main" ;
+    zorg:driftTarget vid:nitro5 ;
+    zorg:driftSubject vid:vault-events ;
+    zorg:observedVersion "0.1.0+9bb2683" ;
+    zorg:expectedVersion "0.1.0+b209154" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendedAgent vid:worker-nitro5-grok ;
+    zorg:recommendation "Behind by 60 commits; only the presence build string is known. Its caps carry no SoftwareInventory or WorkerRuntime, which this build does not publish. nitro5-grok is online on the same host (Windows with WSL2), so it can rebuild. Same self-restart caveat as towerx. Needs Pawel's OK first." .
+
+vid:drift-latitude-vault-events a zorg:DriftFinding ;
+    rdfs:label "latitude: last seen vault-events 8887580 is 5 commits behind VaultSearch main (offline)" ;
+    zorg:driftTarget vid:latitude ;
+    zorg:driftSubject vid:vault-events ;
+    zorg:observedVersion "0.1.0+8887580" ;
+    zorg:expectedVersion "0.1.0+b209154" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendation "Behind by 5 commits at the last sighting (2026-12-13T22:42:18Z, offline since). The Latitude is still a Candidate and latitude-grok is offline, so no worker can do it. Pawel runs Grok Build on the Latitude by hand when it is on, or it waits until latitude-grok is back online." .
+
+vid:drift-s24-vaulthome a zorg:DriftFinding ;
+    rdfs:label "s24: VaultHome 880371a is behind main 0eda8b8" ;
+    zorg:driftTarget vid:s24 ;
+    zorg:driftSubject vid:vaulthome ;
+    zorg:observedVersion "0.1.0+880371a" ;
+    zorg:expectedVersion "0.1.0+0eda8b8" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendation "Behind by 2 commits (the card changes of 7af782a plus the merge commit). Main 0eda8b8 has the same file tree as 7af782a, so the Drive APK VaultHome-debug-7af782a.apk is main. No worker can install on the phone and s24-grok4 is offline: Pawel installs the APK from Drive." .
+
+vid:drift-towerx-llama-server a zorg:DriftFinding ;
+    rdfs:label "towerx: llama-server b12977 is behind upstream llama.cpp master" ;
+    zorg:driftTarget vid:towerx ;
+    zorg:driftSubject vid:llama-server ;
+    zorg:observedVersion "b12977-1579b0254" ;
+    zorg:expectedVersion "llama.cpp master" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendation "Informational. Upstream master is 315 commits ahead of 1579b0254, but it is a third-party repo, not a Pawel main branch, and a newer build can break model loading. No action unless Pawel asks." .
+
+vid:drift-towerx-vault-searchd a zorg:DriftFinding ;
+    rdfs:label "towerx: vault-searchd build unknown" ;
+    zorg:driftTarget vid:towerx ;
+    zorg:driftSubject vid:vault-searchd ;
+    zorg:expectedVersion "b209154" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendedAgent vid:worker-towerx-grok ;
+    zorg:recommendation "Unknown: the caps list it as running with no release. It has no version flag, so only the git checkout it was built from tells. Read-only job for towerx-grok: report git rev-parse --short HEAD of the VaultSearch checkout and the binary's mtime, then compare with main." .
+
+vid:drift-towerx-qwen-chat-proxy a zorg:DriftFinding ;
+    rdfs:label "towerx: qwen-chat-proxy build unknown" ;
+    zorg:driftTarget vid:towerx ;
+    zorg:driftSubject vid:qwen-chat-proxy ;
+    zorg:expectedVersion "b209154" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendedAgent vid:worker-towerx-grok ;
+    zorg:recommendation "Unknown: running, no release in caps and no version of its own (contrib/chat_proxy.py in VaultSearch). Same read-only check as vault-searchd: the commit of the checkout it runs from." .
+
+vid:drift-towerx-grok-cli a zorg:DriftFinding ;
+    rdfs:label "towerx: grok CLI 1.0.106, latest unknown" ;
+    zorg:driftTarget vid:towerx ;
+    zorg:driftSubject vid:grok-cli ;
+    zorg:observedVersion "1.0.106" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendation "Unknown: the grok CLI is closed source, has no repo to compare, and this box has no grok binary to ask. 1.0.106 is the target recorded in software.ttl. No other host reports a grok version (nitro5-grok sends no runtime snapshot)." .
+
+vid:drift-note4c-device-bridge a zorg:DriftFinding ;
+    rdfs:label "note4c: zenoh-mcp-device-bridge build unknown" ;
+    zorg:driftTarget vid:note4c ;
+    zorg:driftSubject vid:zenoh-mcp-device-bridge ;
+    zorg:expectedVersion "6eb422c" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendation "Unknown: note4c is a plain router and publishes no caps or build. Compare the git commit in the bridge checkout on the phone with ZenohMcpDeviceBridge main 6eb422c. The only documented route in is the Latitude's key to Termux sshd on 8022, and the Latitude is offline, so Pawel does this by hand or it waits for latitude-grok." .
+
+vid:drift-box-ontology-copy a zorg:DriftFinding ;
+    rdfs:label "box vault: Ontology/ copies are at ea1e63e, vault-ontology main is 64da8f5" ;
+    zorg:driftTarget vid:box ;
+    zorg:driftSubject vid:vault-ontology ;
+    zorg:observedVersion "ea1e63e" ;
+    zorg:expectedVersion "64da8f5" ;
+    zorg:detectedAt "2026-12-14T16:45:00Z"^^xsd:dateTime ;
+    zorg:recommendation "Behind by 3 commits. Five files differ (caps-v2.context.jsonld, caps-v2.schema.json, devices.ttl, software.ttl, workers.ttl) and four are missing (ontology/zorg.ttl, instances/zorg.ttl, shapes/zorg-members.shacl.ttl, shapes/zorg-topology.shapes.ttl). Koder can copy them from a vault-ontology checkout on the box; it overwrites existing vault notes, so it needs Pawel's OK." .

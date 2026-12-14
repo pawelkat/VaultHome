@@ -18,6 +18,8 @@ files=(
   instances/software.ttl
   instances/sync.ttl
   instances/zorg.ttl
+  instances/zorg-agents.ttl
+  instances/zorg-controlpaths.ttl
 )
 full="$(git -C "$repo" rev-parse --verify "$commit^{commit}")"
 mkdir -p "$dest/ontology" "$dest/instances"
