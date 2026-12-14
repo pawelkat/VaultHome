@@ -64,6 +64,7 @@ import com.vaulthome.app.devices.PowerUi
 import com.vaulthome.app.devices.RegDevice
 import com.vaulthome.app.towerx.TowerXMonitor
 import com.vaulthome.app.zorg.DeviceCard
+import com.vaulthome.app.zorg.ZorgCardExtras
 import com.vaulthome.app.zorg.ZorgDevicesView
 import com.vaulthome.app.zorg.ZorgLiveliness
 import com.vaulthome.app.zorg.ZorgModel
@@ -176,7 +177,7 @@ fun DevicesScreen(onBack: () -> Unit) {
         if (newcomers.isNotEmpty()) {
             HorizontalDivider()
             Text("New in Zorg", style = MaterialTheme.typography.titleSmall, color = Amber)
-            Small("Live or listed ids that match no zorg:ZorgMember in the ontology. Add an instance in vault-ontology to assimilate them.")
+            Small("Live or listed ids that match no zorg:ZorgMember or zorg:ZorgAgent in the ontology. Add an instance in vault-ontology to assimilate them.")
             newcomers.forEach { n ->
                 val state = when (n.alive) { true -> "online"; false -> "offline"; null -> "seen" }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -211,6 +212,9 @@ fun DevicesScreen(onBack: () -> Unit) {
 
 private fun zorgLine(model: ZorgModel): String = buildString {
     append("Zorg: ${model.members.size} members")
+    if (model.agents.isNotEmpty()) append(", ${model.agents.size} agents")
+    model.driftSource?.let { append(" · drift: ${model.drift.size} findings from $it") }
+    model.driftProblem?.let { append(" · $it") }
     if (model.engine.isNotBlank()) append(" · ${model.engine}")
     if (model.pinned.isNotBlank()) append(" · vault-ontology ${model.pinned.take(7)}")
     if (model.overlaid.isNotEmpty()) append(" · vault overlay: ${model.overlaid.joinToString()}")
@@ -291,6 +295,7 @@ private fun MemberCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(card.name, style = MaterialTheme.typography.titleMedium, color = ink)
             if (m.status == ZorgStatus.Candidate) Text("CANDIDATE", color = Amber, style = MaterialTheme.typography.labelSmall)
+            if (model.isStale(m)) Text("STALE", color = StatusRed, style = MaterialTheme.typography.labelSmall)
         }
         Small(listOfNotNull(m.nature?.label, m.roles.joinToString(" · ") { it.label }.ifBlank { null }).joinToString(" · "))
         val resolved = if (card.hasRegistryEntry && (com.vaulthome.app.ask.DeviceUrls.isChatHost(d) || d.kind == RegDevice.KIND_PC))
@@ -360,6 +365,14 @@ private fun MemberCard(
             }
         }
 
+        // Agents: every zorg:ZorgAgent hosted here, offline ones included; liveliness only colours them.
+        val agentRows = ZorgCardExtras.agentRows(model, m, tokens)
+        if (agentRows.isNotEmpty()) {
+            CollapsibleSection(card.id, CardSection.Agents, ZorgCardExtras.agentsSummary(agentRows), ZorgCardExtras.agentsProblem(agentRows)) {
+                agentRows.forEach { r -> Text(r.text, color = toneColor(r.tone), style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+
         // Connections: endpoints, keys, note.
         val keys = (m.livelinessKeys + listOfNotNull(d.liveliness)).distinct()
         val extraEndpoints = d.endpoints.filter { (k, _) -> k != "lan" && k != "tailnet" }
@@ -381,6 +394,14 @@ private fun MemberCard(
                     Text("Zenoh  $k  " + tokenWord(k), color = toneColor(DeviceCardDetails.tokenTone(tokens(k), assimilated)), style = MaterialTheme.typography.bodySmall)
                 }
                 d.note?.let { Small(it) }
+            }
+        }
+
+        // Control: zorg:ControlPaths to and from this member (credential names only), Maintenance agents here.
+        if (ZorgCardExtras.hasControl(model, m)) {
+            val nameFn: (String) -> String = { nameOf(it) }
+            CollapsibleSection(card.id, CardSection.Control, ZorgCardExtras.controlSummary(model, m, nameFn), problem = false) {
+                ZorgCardExtras.controlLines(model, m, nameFn).forEach { l -> Small(l.text, if (l.planned) Muted.copy(alpha = 0.7f) else Ink) }
             }
         }
 
@@ -413,6 +434,17 @@ private fun MemberCard(
                     Text("Zenoh  $k  " + tokenWord(k), color = toneColor(DeviceCardDetails.boardTone(tokens(k))), style = MaterialTheme.typography.bodySmall)
                 }
                 PowerUi.cooldownNote(p)?.let { Small(it) }
+            }
+        }
+
+        // Drift: findings from the vault's Ontology/findings/zorg-drift.ttl for this member and its agents.
+        val driftRows = ZorgCardExtras.driftRows(model, m)
+        if (driftRows.isNotEmpty()) {
+            CollapsibleSection(card.id, CardSection.Drift, ZorgCardExtras.driftSummary(driftRows), problem = driftRows.any { it.finding.stale }) {
+                driftRows.forEach { r ->
+                    Text(r.title, color = toneColor(r.tone), style = MaterialTheme.typography.bodySmall)
+                    r.details.forEach { Small("   " + it) }
+                }
             }
         }
     }

@@ -138,7 +138,7 @@ object ZorgDevicesView {
      * Live ids no member explains:
      * - presence ids (`vault/presence/<id>`) that are no member's deviceId (or a devices.json presence override of one);
      * - liveliness keys that are no member's zorg:livelinessKey and whose `devices/<id>` is no member;
-     * - worker tokens `vault/workers/<id>` whose id no hosted worker (vault:workerId) has;
+     * - worker tokens `vault/workers/<id>` whose id no hosted worker (vault:workerId) or zorg agent has;
      * - caps documents `<id>` / `<id>-hub` whose id is no member;
      * - devices.json entries (not hidden) whose id is no member, so an older file keeps showing its devices.
      */
@@ -150,15 +150,17 @@ object ZorgDevicesView {
         capsIds: Collection<String>,
     ): List<NewInZorg> {
         val memberIds = model.members.map { it.id }.toSet()
+        val agentIds = model.agentIds
         val hidden = registry.devices.filter { it.hidden }.map { it.id }.toSet()
         val presenceIds = memberIds + registry.devices.filter { it.id in memberIds }.map { it.presenceId } + hidden
         val knownKeys = (model.livelinessKeys + registry.devices.filter { it.id in memberIds || it.hidden }.mapNotNull { it.liveliness }).toSet()
-        val known = memberIds + hidden
+        // Agents are not devices: their ids and worker ids are known, so they never show as new or candidate devices.
+        val known = memberIds + hidden + agentIds
         val found = LinkedHashMap<String, MutableList<Pair<String, Boolean?>>>()
         fun add(id: String, source: String, alive: Boolean?) { found.getOrPut(id) { ArrayList() } += source to alive }
 
-        registry.devices.filter { it.id !in memberIds && !it.hidden }.forEach { add(it.id, "devices.json", null) }
-        presence.forEach { (id, alive) -> if (id.isNotBlank() && id !in presenceIds) add(id, "presence", alive) }
+        registry.devices.filter { it.id !in memberIds && !it.hidden && it.id !in agentIds }.forEach { add(it.id, "devices.json", null) }
+        presence.forEach { (id, alive) -> if (id.isNotBlank() && id !in presenceIds && id !in agentIds) add(id, "presence", alive) }
         liveliness.forEach { (key, alive) ->
             when {
                 key.startsWith(PRESENCE_PREFIX) -> Unit // ProviderMonitor's presence map covers these

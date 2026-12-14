@@ -18,6 +18,9 @@ enum class CardSection(val title: String) {
     Services("Services & workers"),
     Connections("Connections"),
     Power("Power chain"),
+    Agents("Agents"),
+    Control("Control"),
+    Drift("Drift"),
 }
 
 /**

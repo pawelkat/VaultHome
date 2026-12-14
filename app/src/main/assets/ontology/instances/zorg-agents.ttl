@@ -1,0 +1,77 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Zorg agents (slice 10, ontology/zorg.ttl): the software actors behind the doorbell workers. An agent is
+# vault:hostedOn the same device as its worker and points at it with zorg:runsAsWorker. IRI = vid:agent- plus the
+# workerId; the worker IRI is vid:worker-<workerId>. So a consumer that is given a worker IRI (a drift finding's
+# recommendedAgent, a Vaultgram "to") finds the agent with:
+#     SELECT ?agent WHERE { ?agent zorg:runsAsWorker vid:worker-towerx-grok }
+# Mapping used here (worker -> agent): worker-towerx-grok -> agent-towerx-grok, worker-nitro5-grok -> agent-nitro5-grok,
+# worker-s24-grok4 -> agent-s24-grok4, worker-latitude-grok -> agent-latitude-grok,
+# worker-towerx-coding-agent -> agent-towerx-coding-agent, worker-towerx-llama -> agent-towerx-llama.
+#
+# Assimilation: Pawel's decision of 2026-12-14 (every entity that exists got its Zorg type that day), same date as the
+# members in devices.ttl. The Latitude is a Candidate, so the agent on it is a Candidate with no date.
+# Liveliness keys: the doorbell worker's own token vault/workers/<workerId> (Notes/Agent Doorbell and Callbacks over
+# Zenoh; latitude-grok is named there). The S24 worker s24-grok4 is Vaultgram only (notes, no Zenoh messaging; its task
+# note), so it declares no liveliness key.
+# Not modelled as agents: the Qwen proxy workers (towerx-qwen, nitro5-qwen), which only forward chat to a model.
+# The Strands coding agent and "strands-agent on TowerX" are ONE process (strands-agent serve, worker id
+# towerx-coding-agent; thread note "strands-agent systemd user service (TowerX)"), so there is one agent for both.
+
+vid:agent-towerx-grok a zorg:IntelligentAgent ;
+    rdfs:label "Grok Build on TowerX" ;
+    vault:hostedOn vid:towerx ;
+    zorg:runsAsWorker vid:worker-towerx-grok ;
+    zorg:implementedBy vid:grok-cli ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date ;
+    zorg:livelinessKey "vault/workers/towerx-grok" .
+
+vid:agent-nitro5-grok a zorg:IntelligentAgent ;
+    rdfs:label "Grok Build on Nitro 5 (WSL)" ;
+    vault:hostedOn vid:nitro5 ;
+    zorg:runsAsWorker vid:worker-nitro5-grok ;
+    zorg:implementedBy vid:grok-cli ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date ;
+    zorg:livelinessKey "vault/workers/nitro5-grok" .
+
+vid:agent-s24-grok4 a zorg:IntelligentAgent ;
+    rdfs:label "Grok Build on the S24 Ultra (Vaultgram)" ;
+    vault:hostedOn vid:s24 ;
+    zorg:runsAsWorker vid:worker-s24-grok4 ;
+    zorg:implementedBy vid:grok-cli ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date .
+
+vid:agent-latitude-grok a zorg:IntelligentAgent ;
+    rdfs:label "Grok Build on the Latitude 5300" ;
+    vault:hostedOn vid:latitude ;
+    zorg:runsAsWorker vid:worker-latitude-grok ;
+    zorg:implementedBy vid:grok-cli ;
+    zorg:assimilationStatus zorg:Candidate ;
+    zorg:livelinessKey "vault/workers/latitude-grok" .
+
+# The Strands coding agent. The doorbell Worker node vid:worker-towerx-coding-agent is the IRI the examples and
+# tests/test_coding_agent.py use; instances/workers.ttl (the registry of running workers) has no entry for it.
+vid:agent-towerx-coding-agent a zorg:IntelligentAgent ;
+    rdfs:label "TowerX coding agent (Strands)" ;
+    vault:hostedOn vid:towerx ;
+    zorg:runsAsWorker vid:worker-towerx-coding-agent ;
+    zorg:implementedBy vid:strands-agent ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date ;
+    zorg:livelinessKey "vault/workers/towerx-coding-agent" .
+
+# The model switcher: a deterministic worker (runner LlamaSwitch). Added as the one instance of zorg:ToolWorker.
+vid:agent-towerx-llama a zorg:ToolWorker ;
+    rdfs:label "TowerX llama model switch" ;
+    vault:hostedOn vid:towerx ;
+    zorg:runsAsWorker vid:worker-towerx-llama ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date ;
+    zorg:livelinessKey "vault/workers/towerx-llama" .

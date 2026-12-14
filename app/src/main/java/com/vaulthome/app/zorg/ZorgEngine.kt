@@ -34,6 +34,8 @@ object ZorgOntologyAssets {
         "instances/software.ttl",
         "instances/sync.ttl",
         "instances/zorg.ttl",
+        "instances/zorg-agents.ttl",
+        "instances/zorg-controlpaths.ttl",
     )
     private const val ZORG_MARK = "vault-ontology/zorg#"
 

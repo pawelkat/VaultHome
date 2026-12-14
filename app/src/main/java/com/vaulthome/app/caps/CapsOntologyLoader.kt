@@ -94,6 +94,18 @@ class VaultOntologySource(private val context: Context, private val store: Vault
         return out
     }
 
+    /**
+     * One vault file by its path segments under the vault root (`Ontology`, `findings`, `zorg-drift.ttl`): a few
+     * findFile steps, no vault walk. Null when any segment is missing or the vault is not granted.
+     */
+    fun readFile(segments: List<String>): String? {
+        val rootUri = store.treeUri() ?: return null
+        var dir = DocumentFile.fromTreeUri(context, rootUri) ?: return null
+        for (seg in segments.dropLast(1)) dir = dir.findFile(seg)?.takeIf { it.isDirectory } ?: return null
+        val file = dir.findFile(segments.last())?.takeIf { it.isFile } ?: return null
+        return read(file)
+    }
+
     private fun read(file: DocumentFile): String? {
         val bytes = context.contentResolver.openInputStream(file.uri)?.use { it.readBytes() } ?: return null
         if (bytes.size > 1_000_000) return null

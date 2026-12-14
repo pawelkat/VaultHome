@@ -13,7 +13,7 @@ class ZorgModelTest {
     private fun m(id: String) = assertNotNull("member $id", model.member(id)).let { model.member(id)!! }
 
     @Test fun pinnedCommitIsRecorded() {
-        assertEquals("64da8f59216b6e3b7859a242b5ba94032aa82a35", model.pinned)
+        assertEquals("d34e15c67083f13c454041df5b7043e908120a1a", model.pinned)
         assertTrue(ZorgOntologyAssets.FILES.all { ZorgFixtures.open("ontology/$it").isNotBlank() })
     }
 
@@ -25,7 +25,7 @@ class ZorgModelTest {
     }
 
     @Test fun memberFactsRowsAreLexical() {
-        val rows = ZorgFixtures.engine.select(ZorgQueries.MEMBER_FACTS).asSet()
+        val rows = ZorgFixtures.engine.select(ZorgQueries.ENTITY_FACTS).asSet()
         assertTrue(mapOf("m" to V + "towerx-power", "p" to Z.LIVELINESS_KEY, "o" to "devices/towerx-power") in rows)
         assertTrue(mapOf("m" to V + "s24", "p" to Z.ASSIMILATED_ON, "o" to "2026-12-14") in rows)
         assertTrue(mapOf("m" to V + "s24", "p" to Z.LABEL, "o" to "S24 Ultra") in rows)

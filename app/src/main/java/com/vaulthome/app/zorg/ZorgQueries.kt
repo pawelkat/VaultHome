@@ -2,7 +2,7 @@ package com.vaulthome.app.zorg
 
 import com.vaulthome.app.ttl.Turtle
 
-/** Namespaces and terms the Devices view reads (vault-ontology slice 9, ontology/zorg.ttl). */
+/** Namespaces and terms the Devices view reads (vault-ontology slices 9 and 10, ontology/zorg.ttl). */
 object Z {
     const val VAULT = "https://pawelkat.github.io/vault-ontology/ns#"
     const val ZORG = "https://pawelkat.github.io/vault-ontology/zorg#"
@@ -12,7 +12,11 @@ object Z {
     const val LABEL = RDFS + "label"
     const val SUBCLASS = RDFS + "subClassOf"
 
+    const val ENTITY = ZORG + "ZorgEntity"
     const val MEMBER = ZORG + "ZorgMember"
+    const val AGENT = ZORG + "ZorgAgent"
+    const val INTELLIGENT_AGENT = ZORG + "IntelligentAgent"
+    const val TOOL_WORKER = ZORG + "ToolWorker"
     const val COMPUTING = ZORG + "ComputingDevice"
     const val EMBEDDED = ZORG + "EmbeddedDevice"
     const val POWER_CONTROLLER = ZORG + "PowerController"
@@ -28,12 +32,43 @@ object Z {
     const val POWERED_VIA = ZORG + "poweredVia"
     const val LIVELINESS_KEY = ZORG + "livelinessKey"
     const val BRIDGED_BY = ZORG + "bridgedBy"
+    const val RUNS_AS_WORKER = ZORG + "runsAsWorker"
+    const val IMPLEMENTED_BY = ZORG + "implementedBy"
+    const val CONTROLLABLE_BY = ZORG + "controllableBy"
+    const val MAINTENANCE = ZORG + "Maintenance"
 
-    /** Member properties [ZorgQueries.MEMBER_FACTS] returns. */
-    val MEMBER_PROPS = listOf(
+    const val CONTROL_PATH = ZORG + "ControlPath"
+    const val FROM = ZORG + "from"
+    const val TARGET = ZORG + "target"
+    const val VIA = ZORG + "via"
+    const val GRANTS = ZORG + "grants"
+    const val CREDENTIAL_REF = ZORG + "credentialRef"
+    const val ACCESS_ENDPOINT = ZORG + "accessEndpoint"
+
+    const val DRIFT_FINDING = ZORG + "DriftFinding"
+    const val DRIFT_TARGET = ZORG + "driftTarget"
+    const val DRIFT_SUBJECT = ZORG + "driftSubject"
+    const val OBSERVED_VERSION = ZORG + "observedVersion"
+    const val EXPECTED_VERSION = ZORG + "expectedVersion"
+    const val DETECTED_AT = ZORG + "detectedAt"
+    const val DRIFT_STATE = ZORG + "driftState"
+    const val COMMITS_BEHIND = ZORG + "commitsBehind"
+    const val RECOMMENDED_AGENT = ZORG + "recommendedAgent"
+    const val RECOMMENDATION = ZORG + "recommendation"
+
+    /** Entity (member and agent) properties [ZorgQueries.ENTITY_FACTS] returns. */
+    val ENTITY_PROPS = listOf(
         TYPE, LABEL, DEVICE_ID, TAILNET, VAULT_NOTE, STATUS, ASSIMILATED_ON, LIVELINESS_KEY, CAPABILITY, BRIDGED_BY, POWERED_VIA,
+        HOSTED_ON, RUNS_AS_WORKER, IMPLEMENTED_BY, CONTROLLABLE_BY,
     )
-    val AXES = listOf(MEMBER, COMPUTING, EMBEDDED)
+    /** zorg:ControlPath properties [ZorgQueries.CONTROL_PATHS] returns. */
+    val PATH_PROPS = listOf(LABEL, FROM, TARGET, VIA, GRANTS, CREDENTIAL_REF, ACCESS_ENDPOINT)
+    /** zorg:DriftFinding properties [ZorgQueries.DRIFT] returns. */
+    val DRIFT_PROPS = listOf(
+        LABEL, DRIFT_TARGET, DRIFT_SUBJECT, OBSERVED_VERSION, EXPECTED_VERSION, DETECTED_AT, DRIFT_STATE, COMMITS_BEHIND,
+        RECOMMENDED_AGENT, RECOMMENDATION,
+    )
+    val AXES = listOf(MEMBER, AGENT, COMPUTING, EMBEDDED)
 
     fun local(iri: String): String = iri.substringAfterLast('#').substringAfterLast('/')
 }
@@ -64,19 +99,22 @@ object ZorgQueries {
 
     private fun iris(xs: List<String>) = xs.joinToString(" ") { "<$it>" }
 
-    /** Every member (any asserted type at or below zorg:ZorgMember) with the properties the cards show. */
-    val MEMBER_FACTS = ZorgQuery(
-        "member facts", listOf("m", "p", "o"),
+    /**
+     * Every Zorg entity (any asserted type at or below zorg:ZorgEntity: members and agents) with the properties the
+     * cards show. [ZorgModel.build] splits them by axis: zorg:ZorgAgent types are agents, the rest members.
+     */
+    val ENTITY_FACTS = ZorgQuery(
+        "entity facts", listOf("m", "p", "o"),
         PREFIXES + "\n" + """
         SELECT DISTINCT ?m ?p ?o WHERE {
-          ?m a ?t . ?t rdfs:subClassOf* zorg:ZorgMember .
-          VALUES ?p { ${iris(Z.MEMBER_PROPS)} }
+          ?m a ?t . ?t rdfs:subClassOf* zorg:ZorgEntity .
+          VALUES ?p { ${iris(Z.ENTITY_PROPS)} }
           ?m ?p ?o .
         }
         """.trimIndent(),
     ) { g ->
-        val members = g.instancesOf(g.subClassesOf(Z.MEMBER))
-        members.flatMap { m -> g.about(m).filter { it.p in Z.MEMBER_PROPS }.map { listOf(m, it.p, it.o) } }
+        val entities = g.instancesOf(g.subClassesOf(Z.ENTITY))
+        entities.flatMap { m -> g.about(m).filter { it.p in Z.ENTITY_PROPS }.map { listOf(m, it.p, it.o) } }
     }
 
     /** Which axis (role: ZorgMember; nature: ComputingDevice / EmbeddedDevice) each class belongs to, with its label. */
@@ -153,7 +191,62 @@ object ZorgQueries {
         }
     }
 
-    val ALL = listOf(MEMBER_FACTS, CLASS_AXES, SERVICES, POWER)
+    /** An agent's doorbell worker and its vault:workerId (when the worker node has one). */
+    val AGENT_WORKERS = ZorgQuery(
+        "agent workers", listOf("a", "w", "workerId"),
+        PREFIXES + "\n" + """
+        SELECT DISTINCT ?a ?w ?workerId WHERE {
+          ?a zorg:runsAsWorker ?w .
+          OPTIONAL { ?w vault:workerId ?workerId }
+        }
+        """.trimIndent(),
+    ) { g ->
+        g.withPredicate(Z.RUNS_AS_WORKER).flatMap { t -> opt(g.objects(t.o, Z.WORKER_ID)).map { listOf(t.s, t.o, it) } }
+    }
+
+    /** Every zorg:ControlPath with its from, target, via, grants, credential name and endpoint. */
+    val CONTROL_PATHS = ZorgQuery(
+        "control paths", listOf("c", "p", "o"),
+        PREFIXES + "\n" + """
+        SELECT DISTINCT ?c ?p ?o WHERE {
+          ?c a zorg:ControlPath .
+          VALUES ?p { ${iris(Z.PATH_PROPS)} }
+          ?c ?p ?o .
+        }
+        """.trimIndent(),
+    ) { g ->
+        g.subjects(Z.TYPE, Z.CONTROL_PATH).flatMap { c -> g.about(c).filter { it.p in Z.PATH_PROPS }.map { listOf(c, it.p, it.o) } }
+    }
+
+    /** Every zorg:DriftFinding (from the vault's Ontology/findings/zorg-drift.ttl, loaded next to the ontology). */
+    val DRIFT = ZorgQuery(
+        "drift findings", listOf("f", "p", "o"),
+        PREFIXES + "\n" + """
+        SELECT DISTINCT ?f ?p ?o WHERE {
+          ?f a zorg:DriftFinding .
+          VALUES ?p { ${iris(Z.DRIFT_PROPS)} }
+          ?f ?p ?o .
+        }
+        """.trimIndent(),
+    ) { g ->
+        g.subjects(Z.TYPE, Z.DRIFT_FINDING).flatMap { f -> g.about(f).filter { it.p in Z.DRIFT_PROPS }.map { listOf(f, it.p, it.o) } }
+    }
+
+    /** Labels of the software drift findings name (vid:vault-events -> "vault-events"). */
+    val DRIFT_SUBJECT_LABELS = ZorgQuery(
+        "drift subject labels", listOf("s", "label"),
+        PREFIXES + "\n" + """
+        SELECT DISTINCT ?s ?label WHERE {
+          ?f a zorg:DriftFinding ; zorg:driftSubject ?s .
+          ?s rdfs:label ?label .
+        }
+        """.trimIndent(),
+    ) { g ->
+        g.subjects(Z.TYPE, Z.DRIFT_FINDING).flatMap { f -> g.objects(f, Z.DRIFT_SUBJECT) }.distinct()
+            .flatMap { s -> g.objects(s, Z.LABEL).map { listOf(s, it) } }
+    }
+
+    val ALL = listOf(ENTITY_FACTS, CLASS_AXES, SERVICES, POWER, AGENT_WORKERS, CONTROL_PATHS, DRIFT, DRIFT_SUBJECT_LABELS)
 
     /** OPTIONAL with no match keeps the row with the variable unbound (""). */
     private fun opt(xs: List<String>): List<String> = xs.ifEmpty { listOf("") }
