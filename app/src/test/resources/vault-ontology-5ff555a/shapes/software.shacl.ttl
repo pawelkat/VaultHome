@@ -1,0 +1,32 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# Static software releases. Loaded with the other shapes.
+
+<https://pawelkat.github.io/vault-ontology/shapes/software> a owl:Ontology ;
+    rdfs:comment "SHACL shapes for named programs and their releases." .
+
+vshape:SoftwareReleaseShape a sh:NodeShape ;
+    sh:targetClass vault:SoftwareRelease ;
+    sh:property [
+        sh:path vault:releaseOf ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:Software ; sh:nodeKind sh:IRI ;
+        sh:message "A software release is releaseOf exactly one Software." ;
+    ] ;
+    sh:property [
+        sh:path vault:softwareVersion ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^([0-9]+[.][0-9]+[.][0-9]+|b[0-9]+)$" ;
+        sh:message "softwareVersion is MAJOR.MINOR.PATCH, or b followed by a llama.cpp build number (b12977)." ;
+    ] ;
+    sh:property [
+        sh:path vault:revision ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9a-f]{7,40}$" ;
+        sh:message "revision, when present, is 7 to 40 lower-case hex digits." ;
+    ] .

@@ -1,0 +1,843 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# SHACL shapes for the doorbell / worker protocol.
+# Validate together with the other shapes and the ontology as ont_graph.
+
+<https://pawelkat.github.io/vault-ontology/shapes/doorbell> a owl:Ontology ;
+    rdfs:comment "SHACL shapes for doorbell workers, requests, records and callbacks." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "rdfs"  ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] .
+
+# HostedServiceShape already requires hostedOn exactly one Device.
+
+vshape:WorkerShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:property [
+        sh:path vault:workerId ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A worker has exactly one workerId in lower-case kebab form (for example towerx-qwen)." ;
+    ] ;
+    sh:property [
+        sh:path vault:runnerKind ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:RunnerKind ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:QwenProxy vault:GrokCli vault:LlamaSwitch vault:StrandsAgent ) ;
+        sh:message "A worker has exactly one runner kind (QwenProxy, GrokCli, LlamaSwitch, or StrandsAgent)." ;
+    ] ;
+    sh:property [
+        sh:path vault:workerStatus ;
+        sh:maxCount 1 ; sh:class vault:WorkerStatus ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:Idle vault:Busy vault:QuietHours ) ;
+        sh:message "Worker status, when present, is Idle, Busy or QuietHours." ;
+    ] ;
+    sh:property [
+        sh:path vault:rpcKey ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^vault/rpc/[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "rpcKey, when present, is vault/rpc/<workerId>." ;
+    ] ;
+    sh:property [
+        sh:path vault:requestKey ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^vault/request/[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "requestKey, when present, is vault/request/<workerId>." ;
+    ] ;
+    sh:property [
+        sh:path vault:targetRelease ;
+        sh:class vault:SoftwareRelease ; sh:nodeKind sh:IRI ;
+        sh:message "targetRelease, when present, is a SoftwareRelease." ;
+    ] .
+
+vshape:WorkerRpcKeyMatchesIdShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "rpcKey, when present, must be vault/rpc/ plus this worker's workerId." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:rpcKey ?value ; vault:workerId ?id .
+                FILTER (STR(?value) != CONCAT("vault/rpc/", STR(?id)))
+            }
+        """ ;
+    ] .
+
+vshape:WorkerRequestKeyMatchesIdShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "requestKey, when present, must be vault/request/ plus this worker's workerId." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:requestKey ?value ; vault:workerId ?id .
+                FILTER (STR(?value) != CONCAT("vault/request/", STR(?id)))
+            }
+        """ ;
+    ] .
+
+vshape:RequestShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequest ;
+    sh:property [
+        sh:path vault:requestId ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "A request has exactly one id." ;
+    ] ;
+    sh:property [
+        sh:path vault:fromActor ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A request has exactly one from actor id (lower-case kebab)." ;
+    ] ;
+    sh:property [
+        sh:path vault:toActor ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A request has exactly one to worker id or group address (lower-case kebab)." ;
+    ] ;
+    sh:property [
+        sh:path vault:requestMode ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:RequestMode ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:Now vault:At vault:WhenAvailable ) ;
+        sh:message "A request has exactly one mode (Now, At or WhenAvailable)." ;
+    ] ;
+    sh:property [
+        sh:path vault:scheduledAt ;
+        sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "at, when present, is one dateTime." ;
+    ] ;
+    sh:property [
+        sh:path vault:onMiss ;
+        sh:maxCount 1 ; sh:class vault:OnMiss ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:Wait vault:Fail ) ;
+        sh:message "onMiss, when present, is Wait or Fail." ;
+    ] ;
+    sh:property [
+        sh:path vault:expires ;
+        sh:maxCount 1 ; sh:datatype xsd:duration ;
+        sh:message "expires, when present, is one duration." ;
+    ] ;
+    sh:property [
+        sh:path vault:timeout ;
+        sh:maxCount 1 ; sh:datatype xsd:duration ;
+        sh:message "timeout, when present, is one duration." ;
+    ] ;
+    sh:property [
+        sh:path vault:callbackBot ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "callback, when present, is a bot id in lower-case kebab form." ;
+    ] ;
+    sh:property [
+        sh:path vault:approved ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "approved, when present, is one boolean." ;
+    ] ;
+    sh:property [
+        sh:path vault:maxTurns ;
+        sh:maxCount 1 ; sh:datatype xsd:positiveInteger ;
+        sh:minInclusive 1 ;
+        sh:message "maxTurns, when present, is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:sessionRef ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "sessionRef, when present, is one non-empty string (the agent session id to resume)." ;
+    ] ;
+    sh:property [
+        sh:path vault:requestBody ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "A request has exactly one body (no secrets)." ;
+    ] .
+
+# Mode At requires at and onMiss; other modes must omit them.
+vshape:RequestModeAtShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequest ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Mode At requires both at and onMiss." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:requestMode vault:At .
+                FILTER NOT EXISTS { $this vault:scheduledAt ?at }
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Mode At requires both at and onMiss." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:requestMode vault:At .
+                FILTER NOT EXISTS { $this vault:onMiss ?m }
+            }
+        """ ;
+    ] .
+
+vshape:RequestModeNotAtOmitsScheduleShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequest ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "at and onMiss are only for mode At." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:requestMode ?mode .
+                FILTER (?mode != vault:At)
+                FILTER EXISTS { $this vault:scheduledAt|vault:onMiss ?x }
+            }
+        """ ;
+    ] .
+
+# expires is for WhenAvailable, or At + Wait. Not for Now, or At + Fail.
+vshape:RequestExpiresShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequest ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "expires applies to WhenAvailable, or to At with onMiss Wait." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:expires ?e ; vault:requestMode ?mode .
+                FILTER (?mode = vault:Now)
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "expires applies to WhenAvailable, or to At with onMiss Wait." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:expires ?e ; vault:requestMode vault:At ; vault:onMiss vault:Fail .
+            }
+        """ ;
+    ] .
+
+vshape:RequestRecordShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequestRecord ;
+    sh:property [
+        sh:path vault:requestStatus ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:RequestStatus ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:Queued vault:Sent vault:Acked vault:Done vault:Offline vault:Timeout vault:Expired vault:Rejected vault:Error ) ;
+        sh:message "A request record has exactly one status." ;
+    ] ;
+    sh:property [
+        sh:path vault:reason ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "reason, when present, is one string." ;
+    ] ;
+    sh:property [
+        sh:path vault:timestamp ;
+        sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "ts, when present, is one dateTime." ;
+    ] .
+
+vshape:CallbackShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellCallback ;
+    sh:property [
+        sh:path vault:requestId ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "A callback has exactly one id (the request id)." ;
+    ] ;
+    sh:property [
+        sh:path vault:fromActor ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A callback has exactly one from actor id (the reporting worker, lower-case kebab)." ;
+    ] ;
+    sh:property [
+        sh:path vault:requestStatus ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:RequestStatus ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:Done vault:Offline vault:Timeout vault:Expired vault:Rejected vault:Error ) ;
+        sh:message "A callback status is a terminal state (Done, or a non-processed reason)." ;
+    ] ;
+    sh:property [
+        sh:path vault:reason ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "reason, when present, is one string." ;
+    ] ;
+    sh:property [
+        sh:path vault:timestamp ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "A callback has exactly one ts (dateTime)." ;
+    ] ;
+    sh:property [
+        sh:path vault:resultRef ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^Agents/Results/[0-9]{4}-(0[1-9]|1[0-2])/[^/]+[.]md$" ;
+        sh:message "resultRef, when present, is a vault-relative path Agents/Results/YYYY-MM/<id>.md." ;
+    ] .
+
+vshape:CallbackResultRefStatusShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellCallback ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "resultRef is only for status Done, or Error when a partial answer was written." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:resultRef ?r ; vault:requestStatus ?s .
+                FILTER (?s != vault:Done && ?s != vault:Error)
+            }
+        """ ;
+    ] .
+
+# ---- Vaultgram: note-delivered requests and result notes --------------------
+# Additive. A request note maps to vault:DoorbellRequestRecord (see README, "Vaultgram").
+
+vshape:RequestDeliveredViaShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequest ;
+    sh:property [
+        sh:path vault:deliveredVia ;
+        sh:maxCount 1 ; sh:class vault:DeliveryChannel ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:VaultNote vault:ZenohMessage vault:Both ) ;
+        sh:message "deliveredVia, when present, is VaultNote, ZenohMessage or Both." ;
+    ] .
+
+# One named worker per note-delivered request. Group addresses (any-llm, all-...) use the
+# reserved prefixes any- and all-. They stay legal on the Zenoh-only path (deliveredVia
+# omitted or ZenohMessage).
+vshape:RequestNoteSingleWorkerShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequest ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A request delivered as a vault note (VaultNote or Both) must name one worker in to, not a group address such as any-llm." ;
+        sh:select """
+            SELECT $this ?to WHERE {
+                $this vault:deliveredVia ?d ; vault:toActor ?to .
+                FILTER (?d = vault:VaultNote || ?d = vault:Both)
+                FILTER REGEX(STR(?to), "^(any|all)(-|$)")
+            }
+        """ ;
+    ] .
+
+# resultRef on a request record / request note: same path pattern and status rule as the callback.
+vshape:RequestRecordResultRefShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequestRecord ;
+    sh:property [
+        sh:path vault:resultRef ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^Agents/Results/[0-9]{4}-(0[1-9]|1[0-2])/[^/]+[.]md$" ;
+        sh:message "resultRef, when present, is a vault-relative path Agents/Results/YYYY-MM/<id>.md." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "resultRef is only for status Done, or Error when a partial answer was written." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:resultRef ?r ; vault:requestStatus ?s .
+                FILTER (?s != vault:Done && ?s != vault:Error)
+            }
+        """ ;
+    ] .
+
+vshape:ResultNoteShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellResultNote ;
+    sh:property [
+        sh:path vault:requestId ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "A result note has exactly one id (the request id)." ;
+    ] ;
+    sh:property [
+        sh:path vault:fromActor ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A result note has exactly one from actor id (the requester, lower-case kebab)." ;
+    ] ;
+    sh:property [
+        sh:path vault:toActor ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A result note has exactly one to actor id (lower-case kebab)." ;
+    ] ;
+    sh:property [
+        sh:path vault:resultWorker ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "worker, when present, is the worker id that wrote the note (lower-case kebab)." ;
+    ] ;
+    sh:property [
+        sh:path vault:requestStatus ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:RequestStatus ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:InProgress vault:Done vault:Blocked vault:Error ) ;
+        sh:message "A result note status is InProgress, Done, Blocked or Error." ;
+    ] ;
+    sh:property [
+        sh:path vault:reason ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "reason, when present, is one string." ;
+    ] ;
+    sh:property [
+        sh:path vault:timestamp ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "A result note has exactly one ts (dateTime)." ;
+    ] ;
+    sh:property [
+        sh:path vault:requestBody ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "A result note has exactly one body (the request text, no secrets)." ;
+    ] ;
+    sh:property [
+        sh:path vault:requestRef ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^Agents/Requests/[0-9]{4}-(0[1-9]|1[0-2])/[^/]+[.]md$" ;
+        sh:message "requestRef, when present, is a vault-relative path Agents/Requests/YYYY-MM/<id>.md." ;
+    ] .
+
+vshape:ResultNoteRequestRefMatchesIdShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellResultNote ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "requestRef must end with / plus this note's id and .md." ;
+        sh:select """
+            SELECT $this ?r WHERE {
+                $this vault:requestRef ?r ; vault:requestId ?id .
+                FILTER (!STRENDS(STR(?r), CONCAT("/", STR(?id), ".md")))
+            }
+        """ ;
+    ] .
+
+# A request (message or note) never carries requestRef: that key points from a result note at its request.
+vshape:RequestHasNoRequestRefShape a sh:NodeShape ;
+    sh:targetClass vault:DoorbellRequest ;
+    sh:property [
+        sh:path vault:requestRef ;
+        sh:maxCount 0 ;
+        sh:message "requestRef belongs on a result note, not on a request or request note." ;
+    ] .
+
+# ---- Worker registry: static facts ----------------------------------------------------
+
+vshape:WorkerRegistryShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:property [
+        sh:path vault:workerOwner ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "workerOwner is one actor id in lower-case kebab form." ;
+    ] ;
+    sh:property [
+        sh:path vault:trustLevel ;
+        sh:maxCount 1 ; sh:class vault:TrustLevel ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:TrustReadOnly vault:TrustApprovedRestricted vault:TrustApprovedFull ) ;
+        sh:message "trustLevel is one of TrustReadOnly, TrustApprovedRestricted, TrustApprovedFull." ;
+    ] ;
+    sh:property [
+        sh:path vault:acceptsVaultgram ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "acceptsVaultgram is one boolean." ;
+    ] ;
+    sh:property [
+        sh:path vault:launchMethod ;
+        sh:maxCount 1 ; sh:class vault:LaunchMethod ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:LaunchSystemdUser vault:LaunchProotLoginTmux ) ;
+        sh:message "launchMethod is one of LaunchSystemdUser, LaunchProotLoginTmux." ;
+    ] ;
+    sh:property [
+        sh:path vault:runtimeEnvironment ;
+        sh:maxCount 1 ; sh:class vault:RuntimeEnvironment ; sh:nodeKind sh:IRI ;
+        sh:in ( vault:EnvProotUbuntu ) ;
+        sh:message "runtimeEnvironment is EnvProotUbuntu when present." ;
+    ] ;
+    sh:property [
+        sh:path vault:requiresSetting ;
+        sh:class vault:WorkerSetting ; sh:nodeKind sh:IRI ;
+        sh:message "requiresSetting points at a WorkerSetting node." ;
+    ] ;
+    sh:property [
+        sh:path vault:hostNote ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[^/].*[.]md$" ;
+        sh:message "hostNote is a vault-relative path to a Markdown note." ;
+    ] ;
+    sh:property [
+        sh:path vault:doorbellDevice ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "doorbellDevice is one device or peer id in lower-case kebab form." ;
+    ] ;
+    sh:property [
+        sh:path vault:trustedSender ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "trustedSender is a sender id in lower-case kebab form (for example koder, grok-bot)." ;
+    ] .
+
+vshape:WorkerHostNoteShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "hostNote must be one of the host Device's vaultNote paths." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:hostNote ?value ; vault:hostedOn ?device .
+                FILTER NOT EXISTS { ?device vault:vaultNote ?value }
+            }
+        """ ;
+    ] .
+
+vshape:WorkerSettingNamesAreUniqueShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A worker requires each setting name at most once." ;
+        sh:select """
+            SELECT $this ?name WHERE {
+                $this vault:requiresSetting ?a , ?b .
+                ?a vault:settingName ?name .
+                ?b vault:settingName ?name .
+                FILTER (?a != ?b)
+            }
+        """ ;
+    ] .
+
+vshape:WorkerSettingShape a sh:NodeShape ;
+    sh:targetClass vault:WorkerSetting ;
+    sh:property [
+        sh:path vault:settingName ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[A-Z][A-Z0-9_]*$" ;
+        sh:message "settingName is one config key, upper-case with underscores." ;
+    ] ;
+    sh:property [
+        sh:path vault:settingValue ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:maxLength 64 ;
+        sh:pattern "^[A-Za-z0-9._,:=-]*$" ;
+        sh:message "settingValue is one short plain string: letters, digits and . _ , : = - only, no spaces, no slashes." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A worker setting must not be a secret: no KEY, TOKEN, SECRET, PASSWORD or AUTH in its name." ;
+        sh:select """
+            SELECT $this ?name WHERE {
+                $this vault:settingName ?name .
+                FILTER REGEX(STR(?name), "(KEY|TOKEN|SECRET|PASSWORD|AUTH)")
+            }
+        """ ;
+    ] .
+
+# The trust level is the intended effective behaviour; the settings that follow from it must agree.
+vshape:WorkerReadOnlyHasNoTrustedSendersShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A TrustReadOnly worker must not require a non-empty trusted-sender list." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:trustLevel vault:TrustReadOnly ;
+                      vault:requiresSetting ?s .
+                ?s vault:settingName "VAULT_DOORBELL_GROK_TRUSTED_SENDERS" ;
+                   vault:settingValue ?value .
+                FILTER (STR(?value) != "")
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A TrustReadOnly worker must not list a trustedSender." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:trustLevel vault:TrustReadOnly ;
+                      vault:trustedSender ?value .
+            }
+        """ ;
+    ] .
+
+vshape:WorkerTrustMatchesPermissionModeShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "TrustApprovedFull needs permission mode full; TrustApprovedRestricted and TrustReadOnly must not require full." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:trustLevel ?level ;
+                      vault:requiresSetting ?s .
+                ?s vault:settingName "VAULT_DOORBELL_GROK_PERMISSION_MODE" ;
+                   vault:settingValue ?value .
+                FILTER (
+                    (?level = vault:TrustApprovedFull && STR(?value) != "full") ||
+                    (?level != vault:TrustApprovedFull && STR(?value) = "full")
+                )
+            }
+        """ ;
+    ] .
+
+
+# ---- Worker runtime (caps v3, live) ---------------------------------------------------
+
+vshape:WorkerRuntimeShape a sh:NodeShape ;
+    sh:targetClass vault:WorkerRuntime ;
+    sh:property [
+        sh:path vault:runtimeOf ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A worker runtime node is runtimeOf exactly one Worker IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:workerId ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A worker runtime node has exactly one workerId in lower-case kebab form." ;
+    ] ;
+    sh:property [
+        sh:path vault:binaryVersion ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z][a-z0-9-]* [0-9]+[.][0-9]+[.][0-9]+([+][0-9a-f]{7,40})?$" ;
+        sh:message "binaryVersion is a build string like vault-events 0.1.0+5cc72be." ;
+    ] ;
+    sh:property [
+        sh:path vault:gitCommit ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9a-f]{7,40}$" ;
+        sh:message "gitCommit is 7 to 40 lower-case hex digits." ;
+    ] ;
+    sh:property [
+        sh:path vault:ontologyVersion ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9]+[.][0-9]+[.][0-9]+([+][0-9a-f]{7,40})?$" ;
+        sh:message "ontologyVersion is MAJOR.MINOR.PATCH with an optional +commit." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputMode ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:in ( "stream-json" "plain" ) ;
+        sh:message "outputMode is stream-json or plain." ;
+    ] ;
+    sh:property [
+        sh:path vault:diagMode ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:in ( "off" "1" "pong" ) ;
+        sh:message "diagMode is off, 1 or pong." ;
+    ] ;
+    sh:property [
+        sh:path vault:finishGraceSecs ;
+        sh:maxCount 1 ; sh:datatype xsd:positiveInteger ;
+        sh:minInclusive 1 ; sh:maxInclusive 3600 ;
+        sh:message "finishGraceSecs is one integer from 1 to 3600." ;
+    ] ;
+    sh:property [
+        sh:path vault:permissionMode ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:in ( "restricted" "full" ) ;
+        sh:message "permissionMode is restricted or full." ;
+    ] ;
+    sh:property [
+        sh:path vault:trustedSenders ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^([a-z0-9]+(-[a-z0-9]+)*(,[a-z0-9]+(-[a-z0-9]+)*)*)?$" ;
+        sh:message "trustedSenders is a comma-separated list of actor ids with no spaces, or empty." ;
+    ] ;
+    sh:property [
+        sh:path vault:observedAt ;
+        sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "observedAt, when present on a WorkerRuntime node, is one xsd:dateTime." ;
+    ] ;
+    sh:property [
+        sh:path vault:snapshotOf ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "snapshotOf, when present, is one IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:publishedOn ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "publishedOn, when present, is one IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:runsRelease ;
+        sh:nodeKind sh:IRI ;
+        sh:pattern "^https://pawelkat[.]github[.]io/vault-ontology/id/release-[a-z0-9]+(-[a-z0-9.]+)*$" ;
+        sh:message "runsRelease is a release IRI such as id/release-grok-cli-1.0.106." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "runtimeOf must be the Worker IRI id/worker- plus this node's workerId." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:runtimeOf ?value ; vault:workerId ?id .
+                FILTER (STR(?value) != CONCAT("https://pawelkat.github.io/vault-ontology/id/worker-", STR(?id)))
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A worker runtime node IRI is its Worker IRI plus -runtime." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:runtimeOf ?value .
+                FILTER (STR($this) != CONCAT(STR(?value), "-runtime"))
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "gitCommit must be the commit named in binaryVersion." ;
+        sh:select """
+            SELECT $this ?commit WHERE {
+                $this vault:gitCommit ?commit ; vault:binaryVersion ?build .
+                BIND (STRAFTER(STR(?build), "+") AS ?sha)
+                FILTER (?sha != "" && !STRSTARTS(STR(?commit), STR(?sha)) && !STRSTARTS(STR(?sha), STR(?commit)))
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "snapshotOf, when present, is the same Worker IRI as runtimeOf." ;
+        sh:select """
+            SELECT $this ?snap WHERE {
+                $this vault:snapshotOf ?snap ; vault:runtimeOf ?runtime .
+                FILTER (STR(?snap) != STR(?runtime))
+            }
+        """ ;
+    ] .
+
+# WorkerRuntime is an rdfs:subClassOf WorkerSnapshot, and SHACL targetClass
+# follows that link. A sh:targetClass here would require observedAt on every
+# existing WorkerRuntime document. This target matches an explicit
+# rdf:type WorkerSnapshot only, so the old wire type stays valid.
+
+vshape:WorkerSnapshotShape a sh:NodeShape ;
+    sh:target [
+        a sh:SPARQLTarget ;
+        sh:select """
+            SELECT ?this WHERE {
+                ?this a <https://pawelkat.github.io/vault-ontology/ns#WorkerSnapshot> .
+            }
+        """ ;
+    ] ;
+    sh:property [
+        sh:path vault:observedAt ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "A WorkerSnapshot has exactly one observedAt xsd:dateTime." ;
+    ] ;
+    sh:property [
+        sh:path vault:runtimeOf ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A worker snapshot is runtimeOf exactly one Worker IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:workerId ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A worker snapshot has exactly one workerId in lower-case kebab form." ;
+    ] ;
+    sh:property [
+        sh:path vault:snapshotOf ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "snapshotOf, when present, is one IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:publishedOn ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "publishedOn, when present, is one IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:runsRelease ;
+        sh:nodeKind sh:IRI ;
+        sh:pattern "^https://pawelkat[.]github[.]io/vault-ontology/id/release-[a-z0-9]+(-[a-z0-9.]+)*$" ;
+        sh:message "runsRelease is a release IRI such as id/release-grok-cli-1.0.106." ;
+    ] ;
+    sh:property [
+        sh:path vault:binaryVersion ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z][a-z0-9-]* [0-9]+[.][0-9]+[.][0-9]+([+][0-9a-f]{7,40})?$" ;
+        sh:message "binaryVersion is a build string like vault-events 0.1.0+5cc72be." ;
+    ] ;
+    sh:property [
+        sh:path vault:gitCommit ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9a-f]{7,40}$" ;
+        sh:message "gitCommit is 7 to 40 lower-case hex digits." ;
+    ] ;
+    sh:property [
+        sh:path vault:ontologyVersion ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9]+[.][0-9]+[.][0-9]+([+][0-9a-f]{7,40})?$" ;
+        sh:message "ontologyVersion is MAJOR.MINOR.PATCH with an optional +commit." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputMode ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:in ( "stream-json" "plain" ) ;
+        sh:message "outputMode is stream-json or plain." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "runtimeOf must be the Worker IRI id/worker- plus this node's workerId." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:runtimeOf ?value ; vault:workerId ?id .
+                FILTER (STR(?value) != CONCAT("https://pawelkat.github.io/vault-ontology/id/worker-", STR(?id)))
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A worker snapshot node IRI is its Worker IRI plus -runtime." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:runtimeOf ?value .
+                FILTER (STR($this) != CONCAT(STR(?value), "-runtime"))
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "snapshotOf, when present, is the same Worker IRI as runtimeOf." ;
+        sh:select """
+            SELECT $this ?snap WHERE {
+                $this vault:snapshotOf ?snap ; vault:runtimeOf ?runtime .
+                FILTER (STR(?snap) != STR(?runtime))
+            }
+        """ ;
+    ] .
+
+# ---- Live Zenoh session (caps v3) ------------------------------------------
+
+vshape:ZenohSessionShape a sh:NodeShape ;
+    sh:targetClass vault:ZenohSession ;
+    sh:property [
+        sh:path vault:zenohRole ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:in ( "client" "peer" "router" ) ;
+        sh:message "zenohRole is client, peer or router." ;
+    ] ;
+    sh:property [
+        sh:path vault:hostedOn ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A Zenoh session is hosted on exactly one device." ;
+    ] ;
+    sh:property [
+        sh:path vault:listenEndpoint ;
+        sh:datatype xsd:string ;
+        sh:pattern "^(tcp|udp|tls|quic|ws)/([A-Za-z0-9.*-]+|\\[[0-9a-fA-F:]+\\]):[0-9]{1,5}$" ;
+        sh:message "A listen endpoint looks like tcp/0.0.0.0:7447." ;
+    ] ;
+    sh:property [
+        sh:path vault:connectEndpoint ;
+        sh:datatype xsd:string ;
+        sh:pattern "^(tcp|udp|tls|quic|ws)/([A-Za-z0-9.-]+|\\[[0-9a-fA-F:]+\\]):[0-9]{1,5}$" ;
+        sh:message "A connect endpoint looks like tcp/n910c.tailf52603.ts.net:7447." ;
+    ] ;
+    sh:property [
+        sh:path vault:linkedRouter ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9a-f]{1,32}$" ;
+        sh:message "A linked router is a lower-case hex Zenoh ID, 1 to 32 digits." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A Zenoh session IRI is the device IRI plus -zenoh." ;
+        sh:select """
+            SELECT $this ?host WHERE {
+                $this vault:hostedOn ?host .
+                FILTER (STR($this) != CONCAT(STR(?host), "-zenoh"))
+            }
+        """ ;
+    ] .

@@ -101,16 +101,16 @@ class OntologyTermsTest {
         val src = OntologyFileSource {
             listOf(
                 OntologyFile("Ontology/ontology/x.ttl", 5L) { reads++; ttl },
-                OntologyFile("Ontology/shapes/s.ttl", 5L) { error("shapes must not be read") },
-                OntologyFile("Ontology/instances/i.ttl", 5L) { error("instances must not be read") },
+                OntologyFile("Ontology/shapes/s.ttl", 5L) { reads++; ttl },
+                OntologyFile("Ontology/instances/i.ttl", 5L) { reads++; ttl },
             )
         }
         val a = CapsOntologyLoader.load(src)
-        assertEquals(1, a.vaultFiles)
+        assertEquals(3, a.vaultFiles)
         assertEquals("last sync", a.terms.label(vault_ns + "lastSyncAt"))
         assertEquals("Zenoh role", a.terms.label(vault_ns + "zenohRole"))
         CapsOntologyLoader.load(src)
-        assertEquals("unchanged stamps must not re-parse", 1, reads)
+        assertEquals("unchanged stamps must not re-parse", 3, reads)
         CapsOntologyLoader.resetForTests()
     }
 
@@ -124,7 +124,9 @@ class OntologyTermsTest {
     @Test fun onlyTermFilesAreWanted() {
         assertTrue(CapsOntologyLoader.isTermFile("Ontology/core.ttl"))
         assertTrue(CapsOntologyLoader.isTermFile("Ontology/ontology/core.ttl"))
-        assertFalse(CapsOntologyLoader.isTermFile("Ontology/instances/devices.ttl"))
+        assertTrue(CapsOntologyLoader.isTermFile("Ontology/instances/devices.ttl"))
+        assertTrue(CapsOntologyLoader.isTermFile("Ontology/shapes/inventory.shacl.ttl"))
+        assertFalse(CapsOntologyLoader.isTermFile("Ontology/findings/zorg-drift.ttl"))
         assertFalse(CapsOntologyLoader.isTermFile("Notes/core.ttl"))
         assertFalse(CapsOntologyLoader.isTermFile("Ontology/readme.md"))
     }

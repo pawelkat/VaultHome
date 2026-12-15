@@ -1,0 +1,226 @@
+@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:    <http://www.w3.org/2002/07/owl#> .
+@prefix sh:     <http://www.w3.org/ns/shacl#> .
+@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault:  <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:   <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# Cross-node Zorg rules, slice 9: a device's role must be backed by a service hosted on it, and a Zorg service
+# must sit on a device with the matching role. Run on the static graph only (instances/*.ttl), together with the
+# ontology: tests/test_zorg.py. Not named *.shacl.ttl on purpose: a caps document describes one device and
+# cannot carry the other nodes, and pyshacl mixes the ontology graph into the data graph (same reasons as
+# shapes/esp32-facts.shapes.ttl). Roles are matched on the explicit leaf types the instances assert.
+#
+# Not checked: ZorgClient / ZorgPeer against the agent's link mode. tests/test_zorg.py does that where an agent
+# is modelled. Routers are not required to sit on a RouterHost: the box router is the hub's own, outbound only.
+
+<https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> a owl:Ontology ;
+    rdfs:comment "Cross-node SHACL shapes for the vault ontology, slice 9 (Zorg)." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "zorg"  ; sh:namespace "https://pawelkat.github.io/vault-ontology/zorg#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "rdf"   ; sh:namespace "http://www.w3.org/1999/02/22-rdf-syntax-ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "rdfs"  ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] .
+
+vshape:RouterHostShape a sh:NodeShape ;
+    sh:targetClass zorg:RouterHost ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A RouterHost hosts at least one ZenohRouter." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS { ?s vault:hostedOn $this ; rdf:type vault:ZenohRouter }
+            }
+        """ ;
+    ] .
+
+vshape:HubHostShape a sh:NodeShape ;
+    sh:targetClass zorg:HubHost ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A HubHost hosts a VaultEventsHub." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS { ?s vault:hostedOn $this ; rdf:type vault:VaultEventsHub }
+            }
+        """ ;
+    ] .
+
+vshape:WorkerHostShape a sh:NodeShape ;
+    sh:targetClass zorg:WorkerHost ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A WorkerHost hosts at least one doorbell Worker." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS { ?s vault:hostedOn $this ; rdf:type vault:Worker }
+            }
+        """ ;
+    ] .
+
+vshape:ZMonitorHostShape a sh:NodeShape ;
+    sh:targetClass zorg:ZMonitorHost ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A ZMonitorHost hosts a ZMonitor." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS { ?s vault:hostedOn $this ; rdf:type zorg:ZMonitor }
+            }
+        """ ;
+    ] .
+
+vshape:ZorgBridgeShape a sh:NodeShape ;
+    sh:targetClass zorg:ZorgBridge ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A ZorgBridge hosts a DeviceBridge." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS { ?s vault:hostedOn $this ; rdf:type zorg:DeviceBridge }
+            }
+        """ ;
+    ] .
+
+# The other direction: a Zorg service sits on a device with the matching role.
+vshape:ZMonitorOnHostShape a sh:NodeShape ;
+    sh:targetClass zorg:ZMonitor ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A ZMonitor is hosted on a ZMonitorHost." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:hostedOn ?d .
+                FILTER NOT EXISTS { ?d rdf:type zorg:ZMonitorHost }
+            }
+        """ ;
+    ] .
+
+vshape:DeviceBridgeOnHostShape a sh:NodeShape ;
+    sh:targetClass zorg:DeviceBridge ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A DeviceBridge is hosted on a ZorgBridge device." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:hostedOn ?d .
+                FILTER NOT EXISTS { ?d rdf:type zorg:ZorgBridge }
+            }
+        """ ;
+    ] .
+
+vshape:ZorgWorkerOnHostShape a sh:NodeShape ;
+    sh:targetClass vault:Worker ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A doorbell Worker is hosted on a WorkerHost." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:hostedOn ?d .
+                FILTER NOT EXISTS { ?d rdf:type zorg:WorkerHost }
+            }
+        """ ;
+    ] .
+
+vshape:HubOnHostShape a sh:NodeShape ;
+    sh:targetClass vault:VaultEventsHub ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The VaultEventsHub is hosted on a HubHost." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:hostedOn ?d .
+                FILTER NOT EXISTS { ?d rdf:type zorg:HubHost }
+            }
+        """ ;
+    ] .
+
+# ---- Slice 10: agents and control paths ------------------------------------------------------
+
+vshape:ControlPathEndsShape a sh:NodeShape ;
+    sh:targetClass zorg:ControlPath ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A ControlPath starts on a Zorg host." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:from ?h .
+                FILTER NOT EXISTS { ?h rdf:type ?c . ?c rdfs:subClassOf* zorg:ZorgHost }
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A ControlPath targets a Zorg entity (a member or an agent)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:target ?t .
+                FILTER NOT EXISTS { ?t rdf:type ?c . ?c rdfs:subClassOf* zorg:ZorgEntity }
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A ControlPath does not point a host at itself." ;
+        sh:select """ SELECT $this WHERE { $this zorg:from ?h ; zorg:target ?h . } """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A ControlPath is mirrored by controllableBy (target to host) on its target." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:from ?h ; zorg:target ?t .
+                FILTER NOT EXISTS { ?t zorg:controllableBy ?h }
+            }
+        """ ;
+    ] .
+
+vshape:ControllableByShape a sh:NodeShape ;
+    sh:targetSubjectsOf zorg:controllableBy ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "controllableBy is derived from a ControlPath: every controllableBy needs a path from that host to this entity." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:controllableBy ?h .
+                FILTER NOT EXISTS { ?p rdf:type zorg:ControlPath ; zorg:from ?h ; zorg:target $this }
+            }
+        """ ;
+    ] .
+
+vshape:MaintenanceNeedsAdministerShape a sh:NodeShape ;
+    sh:targetClass zorg:ZorgAgent ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-topology> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "An agent with the Maintenance capability sits on a host that has an Administer ControlPath." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:hasCapability zorg:Maintenance ; vault:hostedOn ?h .
+                FILTER NOT EXISTS { ?p rdf:type zorg:ControlPath ; zorg:from ?h ; zorg:grants zorg:Administer }
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "An agent and the Worker it runs as are hosted on the same device." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:runsAsWorker ?w ; vault:hostedOn ?h .
+                ?w rdf:type vault:Worker ; vault:hostedOn ?wh .
+                FILTER (?h != ?wh)
+            }
+        """ ;
+    ] .

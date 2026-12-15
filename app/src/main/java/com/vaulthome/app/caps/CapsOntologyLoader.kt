@@ -14,7 +14,7 @@ fun interface OntologyFileSource {
 /**
  * Label lookup for the caps view: the bundled copy of the published ontology (always there) overridden by whatever the
  * vault's `Ontology/` folder holds, so a term Ontek adds shows up without an app update.
- * Only the term files are parsed (.ttl files directly in `Ontology` and in `Ontology/ontology`), never `instances` or `shapes`.
+ * The .ttl files directly in `Ontology` and in `Ontology/ontology`, `Ontology/instances` and `Ontology/shapes` are parsed (both the flat and the subfolder vault copy), so instance labels such as device, worker and model names stay available.
  */
 object CapsOntologyLoader {
     /**
@@ -65,17 +65,27 @@ object CapsOntologyLoader {
         return Loaded(merged, docs.size)
     }
 
-    /** `Ontology/x.ttl` or `Ontology/ontology/x.ttl`. */
+    /**
+     * `Ontology/x.ttl` (the old flat vault copy) or `Ontology/<dir>/x.ttl` with dir `ontology`, `instances` or `shapes`
+     * (the vault-ontology repo layout, which the vault copy is moving to). `Ontology/findings/` and deeper paths are not.
+     */
     fun isTermFile(path: String): Boolean {
         val parts = path.split('/')
         if (!path.endsWith(".ttl") || parts.firstOrNull() != "Ontology") return false
-        return parts.size == 2 || (parts.size == 3 && parts[1] == "ontology")
+        return parts.size == 2 || (parts.size == 3 && parts[1] in TERM_DIRS)
     }
+
+    /** Subfolders of the vault `Ontology/` folder that hold ontology files, in both vault copy layouts. */
+    val TERM_DIRS = listOf("ontology", "instances", "shapes")
 
     fun resetForTests() { cached = null }
 }
 
-/** Reads the vault's Ontology folder straight from the granted tree: two small directory listings, no vault walk. */
+/**
+ * Reads the vault's Ontology folder straight from the granted tree: a few small directory listings, no vault walk.
+ * Lists the .ttl files directly in `Ontology/` and in `Ontology/ontology/`, `Ontology/instances/` and `Ontology/shapes/`,
+ * so both the old flat copy and the repo-layout copy with subfolders load. `Ontology/findings/` is not listed.
+ */
 class VaultOntologySource(private val context: Context, private val store: VaultStore) : OntologyFileSource {
     override fun files(): List<OntologyFile> {
         val rootUri = store.treeUri() ?: return emptyList()
@@ -91,7 +101,9 @@ class VaultOntologySource(private val context: Context, private val store: Vault
             }
         }
         add(ontology, "Ontology")
-        ontology.findFile("ontology")?.takeIf { it.isDirectory }?.let { add(it, "Ontology/ontology") }
+        for (sub in CapsOntologyLoader.TERM_DIRS) {
+            ontology.findFile(sub)?.takeIf { it.isDirectory }?.let { add(it, "Ontology/$sub") }
+        }
         return out
     }
 

@@ -1,0 +1,446 @@
+@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:    <http://www.w3.org/2002/07/owl#> .
+@prefix sh:     <http://www.w3.org/ns/shacl#> .
+@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault:  <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:   <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# Slice 10 (agents, control paths, drift findings) is appended at the end of this file.
+# SHACL shapes, slice 9: Zorg members, the zMonitor, the device bridge and health checks (ontology/zorg.ttl).
+# Everything here holds for one node or for a caps document on its own, so it runs together with the other
+# *.shacl.ttl files on instances, fixtures and caps examples. Cross-node rules (a RouterHost hosts a router)
+# are in shapes/zorg-topology.shapes.ttl, which is not named *.shacl.ttl on purpose: a caps document describes
+# one device and cannot carry the router node, so those rules run only on the static graph (tests/test_zorg.py).
+
+<https://pawelkat.github.io/vault-ontology/shapes/zorg-members> a owl:Ontology ;
+    rdfs:comment "SHACL shapes for the vault ontology, slice 9 (Zorg)." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "zorg"  ; sh:namespace "https://pawelkat.github.io/vault-ontology/zorg#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "rdf"   ; sh:namespace "http://www.w3.org/1999/02/22-rdf-syntax-ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "rdfs"  ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] .
+
+# ---- Members --------------------------------------------------------------
+
+vshape:ZorgMemberShape a sh:NodeShape ;
+    sh:targetClass zorg:ZorgMember ;
+    sh:property [
+        sh:path zorg:assimilationStatus ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:Candidate zorg:Assimilated zorg:Retired ) ;
+        sh:message "A Zorg member has exactly one assimilationStatus (Candidate, Assimilated or Retired)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:assimilatedOn ;
+        sh:maxCount 1 ; sh:datatype xsd:date ;
+        sh:message "assimilatedOn is one xsd:date." ;
+    ] ;
+    sh:property [
+        sh:path zorg:livelinessKey ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[A-Za-z0-9_-]+(/[A-Za-z0-9_*-]+)*$" ;
+        sh:message "A livelinessKey is a Zenoh key without spaces, for example devices/towerx-power." ;
+    ] ;
+    sh:property [
+        sh:path zorg:hasCapability ;
+        sh:class zorg:Capability ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:ZMonitoring ) ;
+        sh:message "hasCapability is a Zorg capability (ZMonitoring)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:bridgedBy ;
+        sh:maxCount 1 ; sh:class zorg:DeviceBridge ; sh:nodeKind sh:IRI ;
+        sh:message "bridgedBy is at most one DeviceBridge." ;
+    ] .
+
+# Validation runs with inference none and consumers may not load zorg.ttl: the Device type is always written out.
+vshape:ZorgDeviceTypedShape a sh:NodeShape ;
+    sh:targetClass zorg:ZorgMember, zorg:ComputingDevice, zorg:EmbeddedDevice ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A Zorg device is also asserted as a vault:Device." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS { $this rdf:type vault:Device }
+            }
+        """ ;
+    ] .
+
+vshape:ZorgAssimilatedOnShape a sh:NodeShape ;
+    sh:targetClass zorg:ZorgMember ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A Candidate has no assimilatedOn date: it is not part of Zorg yet." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:assimilatedOn ?d ; zorg:assimilationStatus zorg:Candidate .
+            }
+        """ ;
+    ] .
+
+# ---- Services ---------------------------------------------------------------
+
+vshape:ZMonitorShape a sh:NodeShape ;
+    sh:targetClass zorg:ZMonitor ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:property [
+        sh:path zorg:hasCapability ;
+        sh:minCount 1 ; sh:hasValue zorg:ZMonitoring ;
+        sh:message "A zMonitor has the ZMonitoring capability." ;
+    ] ;
+    sh:property [
+        sh:path zorg:observes ;
+        sh:minCount 1 ; sh:class zorg:ObservedSource ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:ObservesPresence zorg:ObservesLiveliness zorg:ObservesCaps zorg:ObservesWorkerSnapshots zorg:ObservesHealthChecks ) ;
+        sh:message "A zMonitor observes at least one source (presence, liveliness, caps, worker snapshots, health checks)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:implementedBy ;
+        sh:maxCount 1 ; sh:class vault:Software ; sh:nodeKind sh:IRI ;
+        sh:message "implementedBy is at most one Software." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A zMonitor IRI is its device IRI plus -zmonitor (one per device)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:hostedOn ?host .
+                FILTER (STR($this) != CONCAT(STR(?host), "-zmonitor"))
+            }
+        """ ;
+    ] .
+
+vshape:DeviceBridgeShape a sh:NodeShape ;
+    sh:targetClass zorg:DeviceBridge ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:property [
+        sh:path zorg:implementedBy ;
+        sh:maxCount 1 ; sh:class vault:Software ; sh:nodeKind sh:IRI ;
+        sh:message "implementedBy is at most one Software." ;
+    ] ;
+    sh:property [
+        sh:path zorg:livelinessKey ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[A-Za-z0-9_-]+(/[A-Za-z0-9_*-]+)*$" ;
+        sh:message "A livelinessKey is a Zenoh key without spaces, for example devices/towerx-power." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A device bridge IRI is its device IRI plus -bridge (one per device)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:hostedOn ?host .
+                FILTER (STR($this) != CONCAT(STR(?host), "-bridge"))
+            }
+        """ ;
+    ] .
+
+# ---- Health checks ----------------------------------------------------------
+
+vshape:HealthCheckShape a sh:NodeShape ;
+    sh:targetClass zorg:HealthCheck ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:property [
+        sh:path vault:snapshotOf ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A health check is a snapshotOf exactly one checked thing." ;
+    ] ;
+    sh:property [
+        sh:path vault:publishedOn ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A health check says which device published it (publishedOn, exactly one)." ;
+    ] ;
+    sh:property [
+        sh:path vault:observedAt ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "A health check has exactly one observedAt xsd:dateTime." ;
+    ] ;
+    sh:property [
+        sh:path zorg:probeKind ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:LivelinessProbe zorg:PresenceProbe zorg:HttpHealthProbe zorg:TcpConnectProbe zorg:ZenohQueryProbe ) ;
+        sh:message "A health check has exactly one probe kind (liveliness, presence, HTTP health, TCP connect, Zenoh query)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:healthState ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:Healthy zorg:Unhealthy zorg:HealthUnknown ) ;
+        sh:message "A health check has exactly one state (Healthy, Unhealthy or HealthUnknown)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:probeTarget ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[^\\s@]{1,160}$" ;
+        sh:message "probeTarget is one key, locator or URL with no spaces and no credentials." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A health check IRI is the checked thing's IRI plus -health." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:snapshotOf ?thing .
+                FILTER (STR($this) != CONCAT(STR(?thing), "-health"))
+            }
+        """ ;
+    ] .
+
+# ---- Agents (slice 10) -------------------------------------------------------------
+# A ZorgAgent is also a vault:HostedService, so vshape:HostedServiceShape already requires exactly one hostedOn Device.
+# Rules that need a second node (the host's access paths, the worker node) are in shapes/zorg-topology.shapes.ttl.
+
+vshape:ZorgAgentShape a sh:NodeShape ;
+    sh:targetClass zorg:ZorgAgent ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:property [
+        sh:path zorg:assimilationStatus ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:Candidate zorg:Assimilated zorg:Retired ) ;
+        sh:message "A Zorg agent has at most one assimilationStatus (Candidate, Assimilated or Retired)." ;
+    ] ;
+    # An Ask provider's caps node (ChatProvider, CodingAgent) describes capabilities, not zassimilation: the status
+    # of that agent is the static fact in instances/zorg-agents.ttl (tests/test_zorg.py checks it is there). Every
+    # other agent node carries its status.
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A Zorg agent has exactly one assimilationStatus (Candidate, Assimilated or Retired)." ;
+        sh:select """
+            SELECT $this WHERE {
+                FILTER NOT EXISTS { $this zorg:assimilationStatus ?s }
+                FILTER NOT EXISTS { $this rdf:type/rdfs:subClassOf* zorg:AskProvider }
+            }
+        """ ;
+    ] ;
+    sh:property [
+        sh:path zorg:assimilatedOn ;
+        sh:maxCount 1 ; sh:datatype xsd:date ;
+        sh:message "assimilatedOn is one xsd:date." ;
+    ] ;
+    sh:property [
+        sh:path zorg:livelinessKey ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[A-Za-z0-9_-]+(/[A-Za-z0-9_*-]+)*$" ;
+        sh:message "A livelinessKey is a Zenoh key without spaces, for example devices/towerx-power." ;
+    ] ;
+    sh:property [
+        sh:path zorg:hasCapability ;
+        sh:class zorg:Capability ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:Maintenance ) ;
+        sh:message "An agent's capability is Maintenance." ;
+    ] ;
+    sh:property [
+        sh:path zorg:runsAsWorker ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "runsAsWorker is at most one Worker IRI." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A Zorg agent is exactly one of IntelligentAgent and ToolWorker." ;
+        sh:select """
+            SELECT $this WHERE {
+                OPTIONAL { $this rdf:type/rdfs:subClassOf* ?i . FILTER (?i = zorg:IntelligentAgent) }
+                OPTIONAL { $this rdf:type/rdfs:subClassOf* ?t . FILTER (?t = zorg:ToolWorker) }
+                FILTER ((BOUND(?i) && BOUND(?t)) || (!BOUND(?i) && !BOUND(?t)))
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A Candidate has no assimilatedOn date: it is not part of Zorg yet." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:assimilatedOn ?d ; zorg:assimilationStatus zorg:Candidate .
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "An agent's IRI is vid:agent- plus the workerId of its worker (vid:worker-<workerId>)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:runsAsWorker ?w .
+                FILTER (REPLACE(STR($this), "^.*/agent-", "") != REPLACE(STR(?w), "^.*/worker-", ""))
+            }
+        """ ;
+    ] .
+
+# ---- Control paths (slice 10) --------------------------------------------------------
+
+vshape:ControlPathShape a sh:NodeShape ;
+    sh:targetClass zorg:ControlPath ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:property [
+        sh:path zorg:from ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A control path starts on exactly one host (from)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:target ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A control path reaches exactly one target." ;
+    ] ;
+    sh:property [
+        sh:path zorg:via ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:SSH zorg:USBSerial zorg:ZenohMCP zorg:ADB ) ;
+        sh:message "A control path has exactly one channel (SSH, USBSerial, ZenohMCP or ADB)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:grants ;
+        sh:minCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:Observe zorg:Power zorg:Administer ) ;
+        sh:message "A control path grants at least one of Observe, Power, Administer." ;
+    ] ;
+    sh:property [
+        sh:path zorg:credentialRef ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[A-Za-z0-9~][A-Za-z0-9._~/:+=-]{0,119}$" ;
+        sh:message "credentialRef is the name or fingerprint of a credential (a key file name or SHA256:...), never key material." ;
+    ] ;
+    sh:property [
+        sh:path zorg:accessEndpoint ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z][a-z0-9+.-]*://([^\\s:@/]+@)?[^\\s:@/]+(:[0-9]{1,5})?(/[^\\s]*)?$" ;
+        sh:message "accessEndpoint is a URI with no password (ssh://user@host:port, http://host:port/path)." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "credentialRef must not look like key material (a public key line, a PEM block or a long base64 blob)." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:credentialRef ?c .
+                FILTER (REGEX(?c, "^(AAAA|ssh-|ecdsa-|sk-|-----)") || REGEX(?c, "PRIVATE") || STRLEN(?c) > 100)
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A control path IRI is control-<from>-<target>-<via in lower case>, the local names of its host, target and channel." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:from ?f ; zorg:target ?t ; zorg:via ?v .
+                FILTER (STR($this) != CONCAT(REPLACE(STR(?f), "[^/]*$", ""), "control-", REPLACE(STR(?f), "^.*/", ""), "-",
+                                             REPLACE(STR(?t), "^.*/", ""), "-", LCASE(STRAFTER(STR(?v), "#"))))
+            }
+        """ ;
+    ] .
+
+# ---- Maintenance checks (slice 10) -------------------------------------------------------
+
+vshape:MaintenanceCheckShape a sh:NodeShape ;
+    sh:targetClass zorg:MaintenanceCheck ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:property [
+        sh:path vault:snapshotOf ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A maintenance check is a snapshotOf exactly one agent." ;
+    ] ;
+    sh:property [
+        sh:path vault:publishedOn ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A maintenance check says which device published it (publishedOn, exactly one)." ;
+    ] ;
+    sh:property [
+        sh:path vault:observedAt ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "A maintenance check has exactly one observedAt xsd:dateTime." ;
+    ] ;
+    sh:property [
+        sh:path zorg:reachedTarget ;
+        sh:nodeKind sh:IRI ;
+        sh:message "reachedTarget is an entity IRI." ;
+    ] ;
+    sh:property [
+        sh:path zorg:unreachedTarget ;
+        sh:nodeKind sh:IRI ;
+        sh:message "unreachedTarget is an entity IRI." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A maintenance check IRI is the agent's IRI plus -maintenance." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:snapshotOf ?a .
+                FILTER (STR($this) != CONCAT(STR(?a), "-maintenance"))
+            }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A target is either reached or unreached in one check, not both." ;
+        sh:select """
+            SELECT $this WHERE { $this zorg:reachedTarget ?t ; zorg:unreachedTarget ?t . }
+        """ ;
+    ] .
+
+# ---- Drift findings (slice 10) -------------------------------------------------------------
+
+vshape:DriftFindingShape a sh:NodeShape ;
+    sh:targetClass zorg:DriftFinding ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/zorg-members> ;
+    sh:property [
+        sh:path zorg:driftTarget ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A drift finding has exactly one driftTarget (the stale entity)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:driftSubject ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A drift finding has exactly one driftSubject, the IRI of a Software node." ;
+    ] ;
+    sh:property [
+        sh:path zorg:observedVersion ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ; sh:maxLength 80 ;
+        sh:message "observedVersion is one non-empty string (a commit sha or version)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:expectedVersion ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ; sh:maxLength 80 ;
+        sh:message "expectedVersion is one non-empty string (a commit sha or version)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:detectedAt ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+        sh:message "A drift finding has exactly one detectedAt xsd:dateTime." ;
+    ] ;
+    sh:property [
+        sh:path zorg:recommendedAgent ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "recommendedAgent is at most one agent or worker IRI." ;
+    ] ;
+    sh:property [
+        sh:path zorg:recommendation ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:maxLength 2000 ;
+        sh:message "recommendation is one string of at most 2000 characters." ;
+    ] ;
+    sh:property [
+        sh:path zorg:driftState ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:in ( zorg:Current zorg:Behind zorg:Diverged zorg:Unknown ) ;
+        sh:message "driftState is Current, Behind, Diverged or Unknown." ;
+    ] ;
+    sh:property [
+        sh:path zorg:commitsBehind ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
+        sh:message "commitsBehind is one integer, zero or more." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A drift finding IRI starts with drift-." ;
+        sh:select """
+            SELECT $this WHERE { FILTER (!STRSTARTS(REPLACE(STR($this), "^.*/", ""), "drift-")) }
+        """ ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Observed and expected differ unless the finding says Current." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this zorg:observedVersion ?o ; zorg:expectedVersion ?e .
+                FILTER (?o = ?e)
+                FILTER NOT EXISTS { $this zorg:driftState zorg:Current }
+            }
+        """ ;
+    ] .

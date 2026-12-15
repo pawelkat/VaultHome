@@ -1,0 +1,204 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# SHACL shapes for the capabilities of Ask providers (zorg:ChatProvider, zorg:CodingAgent) and search indexes
+# (zorg:SearchIndex), caps v3.
+# "Nullable" JSON fields (n_ctx, max_tokens_suggest, root, endpoint) are optional properties here:
+# a null in the JSON is an absent triple in the graph.
+# Validate with the ontology as ont_graph so subclass targets resolve (see tests/validate.py).
+
+vshape:DeviceShape a sh:NodeShape ;
+    sh:targetClass vault:Device ;
+    sh:property [
+        sh:path vault:deviceId ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A device has exactly one deviceId in lower-case kebab form (for example nitro5)." ;
+    ] ;
+    sh:property [
+        sh:path vault:tailnetName ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+([.-][a-z0-9]+)*$" ;
+        sh:message "tailnetName is one lower-case MagicDNS name." ;
+    ] ;
+    sh:property [
+        sh:path vault:vaultNote ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[^/].*\\.md$" ;
+        sh:message "vaultNote is a vault-relative path to a Markdown note." ;
+    ] ;
+    sh:property [
+        sh:path vault:canHostRouter ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "canHostRouter is one boolean when present." ;
+    ] .
+
+vshape:ProviderShape a sh:NodeShape ;
+    sh:targetClass zorg:AskProvider, zorg:SearchIndex ;
+    sh:property [
+        sh:path rdfs:label ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "A provider has exactly one label (the JSON title)." ;
+    ] ;
+    sh:property [
+        sh:path rdfs:comment ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "A provider has exactly one comment (the JSON description)." ;
+    ] ;
+    sh:property [
+        sh:path vault:providesSkill ;
+        sh:class vault:Skill ;
+        sh:in ( vault:VaultSkill vault:CodeSkill vault:SearchSkill vault:CodingAgentSkill ) ;
+        sh:message "Skills are a subset of vault, code, search, coding-agent." ;
+    ] ;
+    sh:property [
+        sh:path vault:transport ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:Transport ;
+        sh:message "A provider has exactly one transport." ;
+    ] ;
+    sh:property [
+        sh:path vault:scope ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:Scope ;
+        sh:message "A provider has exactly one scope (tailnet or local)." ;
+    ] ;
+    sh:property [
+        sh:path vault:accessMode ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( vault:ReadOnly vault:ReadWrite ) ;
+        sh:message "Access is read-only or read-write (read-write only for a coding agent)." ;
+    ] ;
+    sh:property [
+        sh:path vault:ready ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "ready is one boolean when present (a live value, not stored on static instances)." ;
+    ] ;
+    sh:property [
+        sh:path vault:nCtx ;
+        sh:maxCount 1 ; sh:datatype xsd:positiveInteger ;
+        sh:message "nCtx is one positive integer when present; absent means null." ;
+    ] ;
+    sh:property [
+        sh:path vault:maxTokensSuggest ;
+        sh:maxCount 1 ; sh:datatype xsd:positiveInteger ;
+        sh:lessThan vault:nCtx ;
+        sh:message "maxTokensSuggest is one positive integer smaller than nCtx." ;
+    ] ;
+    sh:property [
+        sh:path vault:servesModel ;
+        sh:maxCount 1 ; sh:class vault:Model ;
+        sh:message "A provider serves at most one Model." ;
+    ] ;
+    sh:property [
+        sh:path vault:availableModel ;
+        sh:class vault:ChatModel ;
+        sh:message "availableModel values are ChatModel instances." ;
+    ] ;
+    sh:property [
+        sh:path vault:maxTokensFormula ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+    ] ;
+    sh:property [
+        sh:path vault:codeRoot ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^/[^\\s]*$" ;
+        sh:message "codeRoot is one absolute path." ;
+    ]  .
+
+# maxTokensSuggest only exists together with nCtx (the formula starts from nCtx).
+vshape:ProviderMaxTokensShape a sh:NodeShape ;
+    sh:targetClass zorg:AskProvider, zorg:SearchIndex ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "maxTokensSuggest needs nCtx: it is derived from it." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this <https://pawelkat.github.io/vault-ontology/ns#maxTokensSuggest> ?value .
+                FILTER NOT EXISTS { $this <https://pawelkat.github.io/vault-ontology/ns#nCtx> ?n }
+            }""" ;
+    ] .
+
+# Conditional rule: codeRoot applies only to providers with the code skill, and they must have one.
+vshape:ProviderCodeRootShape a sh:NodeShape ;
+    sh:targetClass zorg:AskProvider, zorg:SearchIndex ;
+    sh:or (
+        [ sh:property [ sh:path vault:providesSkill ; sh:hasValue vault:CodeSkill ] ;
+          sh:property [ sh:path vault:codeRoot ; sh:minCount 1 ] ]
+        [ sh:not [ sh:property [ sh:path vault:providesSkill ; sh:hasValue vault:CodeSkill ] ] ;
+          sh:property [ sh:path vault:codeRoot ; sh:maxCount 0 ] ]
+    ) ;
+    sh:message "codeRoot is set exactly when the provider has the code skill." .
+
+<https://pawelkat.github.io/vault-ontology/shapes> a owl:Ontology ;
+    rdfs:comment "SHACL shapes for the vault ontology, slice 1 (provider capabilities)." .
+
+vshape:ChatProviderShape a sh:NodeShape ;
+    sh:targetClass zorg:ChatProvider ;
+    sh:property [
+        sh:path vault:providesSkill ;
+        sh:not [ sh:hasValue vault:CodingAgentSkill ] ;
+        sh:message "Only a coding agent advertises the coding-agent skill." ;
+    ] ;
+    sh:property [
+        sh:path vault:accessMode ;
+        sh:hasValue vault:ReadOnly ;
+        sh:message "A chat provider is read-only." ;
+    ] ;
+    sh:property [
+        sh:path vault:providesSkill ;
+        sh:minCount 1 ;
+        sh:message "An LLM chat provider advertises at least one skill (a missing request skills field defaults to vault)." ;
+    ] ;
+    sh:property [
+        sh:path vault:endpointUrl ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:anyURI ;
+        sh:pattern "^https?://[^\\s]+$" ;
+        sh:message "An LLM chat provider has exactly one http(s) endpoint URL." ;
+    ] ;
+    sh:property [
+        sh:path vault:requiresService ;
+        sh:minCount 1 ;
+        sh:hasValue vault:LlamaServer ;
+        sh:message "An LLM chat provider's readiness follows llama-server." ;
+    ] ;
+    sh:property [
+        sh:path vault:servesModel ;
+        sh:class vault:ChatModel ;
+        sh:message "An LLM chat provider serves a chat model." ;
+    ] ;
+    sh:property [
+        sh:path vault:availableModel ;
+        sh:class vault:ChatModel ;
+        sh:message "An LLM chat provider's available models are chat models." ;
+    ] ;
+    sh:property [
+        sh:path vault:launchCommand ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[^/\\n]+$" ;
+        sh:message "launchCommand is one path-free command line (no '/', one line)." ;
+    ] .
+
+vshape:SearchIndexShape a sh:NodeShape ;
+    sh:targetClass zorg:SearchIndex ;
+    sh:property [ sh:path vault:accessMode ; sh:hasValue vault:ReadOnly ; sh:message "An embedding index is read-only." ] ;
+    sh:property [
+        sh:path vault:providesSkill ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:hasValue vault:SearchSkill ;
+        sh:message "A search index has the search skill and nothing else." ;
+    ] ;
+    sh:property [ sh:path vault:nCtx ; sh:maxCount 0 ; sh:message "Context size does not apply to an embedding index." ] ;
+    sh:property [ sh:path vault:availableModel ; sh:maxCount 0 ; sh:message "An allowlist of chat models does not apply to an embedding index." ] ;
+    sh:property [ sh:path vault:launchCommand ; sh:maxCount 0 ; sh:message "A llama-server command does not apply to an embedding index." ] ;
+    sh:property [ sh:path vault:maxTokensSuggest ; sh:maxCount 0 ; sh:message "max tokens does not apply to an embedding index." ] ;
+    sh:property [ sh:path vault:endpointUrl ; sh:maxCount 0 ; sh:message "A local index has no endpoint URL." ] ;
+    sh:property [ sh:path vault:servesModel ; sh:class vault:EmbeddingModel ; sh:message "An embedding index serves an embedding model." ] ;
+    sh:property [ sh:path vault:transport ; sh:hasValue vault:LocalIndex ; sh:message "An embedding index is read through the local-index transport." ] ;
+    sh:property [ sh:path vault:scope ; sh:hasValue vault:Local ; sh:message "An embedding index has local scope." ] .

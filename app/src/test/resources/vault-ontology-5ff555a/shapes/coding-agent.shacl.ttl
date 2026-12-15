@@ -1,0 +1,109 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# SHACL shapes for the coding-agent capability (slice 6). Loaded with the other shapes.
+# The generic ProviderShape (Ask providers and search indexes), ZorgAgentShape and HostedServiceShape still apply: label, comment, one hostedOn,
+# one transport, one scope, one access mode, ready as one boolean.
+# zorg:usesChatProvider and handledByWorker name nodes that another caps document or the static
+# registry holds, so they are checked as IRIs only. Whenever the named node is typed in the same
+# graph, its type is checked.
+
+<https://pawelkat.github.io/vault-ontology/shapes/coding-agent> a owl:Ontology ;
+    rdfs:comment "SHACL shapes for the coding agent (zorg:CodingAgent): tool surface, approval mode, sessions, and the links to its chat provider and doorbell worker." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "zorg" ; sh:namespace "https://pawelkat.github.io/vault-ontology/zorg#"^^xsd:anyURI ] .
+
+vshape:CodingAgentShape a sh:NodeShape ;
+    sh:targetClass zorg:CodingAgent ;
+    sh:property [
+        sh:path vault:providesSkill ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:hasValue vault:CodingAgentSkill ;
+        sh:message "A coding agent has the coding-agent skill and nothing else." ;
+    ] ;
+    sh:property [
+        sh:path vault:transport ;
+        sh:hasValue vault:Doorbell ;
+        sh:message "A coding agent is reached through the doorbell transport." ;
+    ] ;
+    sh:property [
+        sh:path vault:requiresService ;
+        sh:minCount 1 ; sh:hasValue vault:LlamaServer ;
+        sh:message "A coding agent's readiness follows llama-server." ;
+    ] ;
+    sh:property [
+        sh:path vault:providesToolKind ;
+        sh:minCount 1 ; sh:class vault:AgentToolKind ;
+        sh:in ( vault:ToolFileRead vault:ToolFileWrite vault:ToolShell vault:ToolWebFetch vault:ToolWebSearch vault:ToolGit vault:ToolMcp ) ;
+        sh:message "A coding agent advertises at least one tool kind from the closed list." ;
+    ] ;
+    sh:property [
+        sh:path vault:approvalMode ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:ApprovalMode ;
+        sh:in ( vault:ApprovalNone ) ;
+        sh:message "A coding agent has exactly one approval mode, and today that is ApprovalNone (approvals are skipped for now; deferred)." ;
+    ] ;
+    sh:property [
+        sh:path zorg:usesChatProvider ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:message "A coding agent uses exactly one chat provider, by IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:handledByWorker ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:pattern "^https://pawelkat[.]github[.]io/vault-ontology/id/worker-[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A coding agent is handled by exactly one doorbell Worker IRI (id/worker-<workerId>)." ;
+    ] ;
+    sh:property [
+        sh:path vault:workspaceScoped ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "workspaceScoped is one boolean when present: true means confined to one working directory, false means unrestricted." ;
+    ] ;
+    sh:property [
+        sh:path vault:resumableSessions ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "resumableSessions is one boolean when present." ;
+    ] ;
+    sh:property [
+        sh:path vault:turnLimit ;
+        sh:maxCount 1 ; sh:datatype xsd:positiveInteger ; sh:minInclusive 1 ;
+        sh:message "turnLimit is one positive integer when present." ;
+    ] ;
+    sh:property [
+        sh:path vault:activeSessions ;
+        sh:maxCount 1 ; sh:datatype xsd:nonNegativeInteger ; sh:minInclusive 0 ;
+        sh:message "activeSessions is one non-negative integer when present (live; zero is a value)." ;
+    ] ;
+    # The model and its context live on the chat provider. They are not repeated here.
+    sh:property [ sh:path vault:servesModel ; sh:maxCount 0 ; sh:message "A coding agent does not repeat the model: read servesModel from its chat provider." ] ;
+    sh:property [ sh:path vault:availableModel ; sh:maxCount 0 ; sh:message "A coding agent does not repeat the model allowlist: read availableModel from its chat provider." ] ;
+    sh:property [ sh:path vault:nCtx ; sh:maxCount 0 ; sh:message "A coding agent does not repeat the context size: read nCtx from its chat provider." ] ;
+    sh:property [ sh:path vault:maxTokensSuggest ; sh:maxCount 0 ; sh:message "A coding agent does not repeat max tokens: read it from its chat provider." ] ;
+    sh:property [ sh:path vault:launchCommand ; sh:maxCount 0 ; sh:message "A coding agent has no llama-server launch command: read it from its chat provider." ] ;
+    sh:property [ sh:path vault:endpointUrl ; sh:maxCount 0 ; sh:message "A coding agent has no endpoint URL: requests go through the doorbell." ] ;
+    sh:property [ sh:path vault:codeRoot ; sh:maxCount 0 ; sh:message "A coding agent advertises no path: codeRoot belongs to the code skill." ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A coding agent with a tool kind that has side effects must be ReadWrite." ;
+        sh:select """
+            SELECT $this ?kind WHERE {
+                $this vault:providesToolKind ?kind ; vault:accessMode vault:ReadOnly .
+                ?kind vault:hasSideEffects true .
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "usesChatProvider names a ChatProvider when the document types that node." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this zorg:usesChatProvider ?value .
+                ?value a ?type .
+                FILTER NOT EXISTS { ?value a zorg:ChatProvider }
+                FILTER (?type IN (zorg:SearchIndex, zorg:CodingAgent, vault:Worker, vault:Device))
+            }""" ;
+    ] .

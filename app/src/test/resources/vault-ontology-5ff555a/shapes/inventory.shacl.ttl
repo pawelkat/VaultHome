@@ -1,0 +1,170 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix saref: <https://saref.etsi.org/core/> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# SHACL shapes for inventory-sourced physical units (slice 4).
+# Validate together with the other shapes and the ontology as ont_graph.
+# These kinds are not advertised payloads: no JSON-LD context or JSON Schema.
+
+<https://pawelkat.github.io/vault-ontology/shapes/inventory> a owl:Ontology ;
+    rdfs:comment "SHACL shapes for vault:InventoryItem (one physical unit)." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "saref" ; sh:namespace "https://saref.etsi.org/core/"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "rdfs" ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] .
+
+# DeviceShape already requires deviceId and types vaultNote. This shape
+# requires a SAREF kind on inventory units only, so named hosts (note4c,
+# nitro5, …) are not forced to have one.
+# sh:class saref:DeviceKind is omitted: the kinds are OWL classes
+# (rdfs:subClassOf DeviceKind), not individuals of DeviceKind.
+
+vshape:InventoryItemShape a sh:NodeShape ;
+    sh:targetClass vault:InventoryItem ;
+    sh:property [
+        sh:path saref:hasDeviceKind ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "An inventory item has exactly one SAREF device kind." ;
+    ] ;
+    sh:property [
+        sh:path saref:hasManufacturer ;
+        sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "hasManufacturer, when present, is one string." ;
+    ] .
+
+# chipRevision (slice 4b): the silicon revision measured on one unit, for example from
+# espflash board-info. Optional. Compare with vault:espHalMinChipRevision on the chip.
+
+vshape:InventoryItemChipRevisionShape a sh:NodeShape ;
+    sh:targetClass vault:InventoryItem ;
+    sh:property [
+        sh:path vault:chipRevision ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:pattern "^v[0-9]+\\.[0-9]+$" ;
+        sh:message "A chip revision is written vMAJOR.MINOR." ;
+    ] .
+
+
+# ---- Provenance, status and links (slice 8) ---------------------------------------------------
+# Generic for every vault:InventoryItem: the ESP32 board units, the optocoupler modules and any later kind.
+# Terms: ontology/core.ttl. All properties are optional (a missing value means unknown); the shapes
+# constrain only what is present, plus the cross-checks below. Display hints, read like the ones in
+# shapes/sync-status.shacl.ttl: sh:order across the whole node, sh:group with a label and an order.
+
+vshape:InventoryGroupStatus a sh:PropertyGroup ;
+    rdfs:label "Status" ; sh:order 10 ;
+    rdfs:comment "How the unit is used or whether it is free, and what shape it is in." .
+
+vshape:InventoryGroupLinks a sh:PropertyGroup ;
+    rdfs:label "Where it is" ; sh:order 20 ;
+    rdfs:comment "The device it is installed in, or the device or project it is reserved for." .
+
+vshape:InventoryGroupSource a sh:PropertyGroup ;
+    rdfs:label "Where it came from" ; sh:order 90 ;
+    rdfs:comment "The shop order and the delivery date." .
+
+vshape:InventoryItemStatusShape a sh:NodeShape ;
+    sh:targetClass vault:InventoryItem ;
+    sh:property [
+        sh:path vault:usageStatus ; sh:group vshape:InventoryGroupStatus ; sh:order 11 ;
+        sh:maxCount 1 ;
+        sh:in ( vault:UsageNew vault:UsageReserved vault:UsageInUse vault:UsageSpare vault:UsageLentOut vault:UsageGone ) ;
+        sh:message "usageStatus is one of UsageNew, UsageReserved, UsageInUse, UsageSpare, UsageLentOut, UsageGone." ;
+    ] ;
+    sh:property [
+        sh:path vault:conditionStatus ; sh:group vshape:InventoryGroupStatus ; sh:order 12 ;
+        sh:maxCount 1 ;
+        sh:in ( vault:ConditionUntested vault:ConditionWorking vault:ConditionFaulty ) ;
+        sh:message "conditionStatus is one of ConditionUntested, ConditionWorking, ConditionFaulty." ;
+    ] ;
+    sh:property [
+        sh:path vault:statusSince ; sh:group vshape:InventoryGroupStatus ; sh:order 13 ;
+        sh:maxCount 1 ; sh:datatype xsd:date ;
+        sh:message "statusSince is one xsd:date." ;
+    ] ;
+    sh:property [
+        sh:path vault:statusNote ; sh:group vshape:InventoryGroupStatus ; sh:order 14 ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ; sh:maxLength 300 ;
+        sh:message "statusNote is one non-empty string of at most 300 characters." ;
+    ] ;
+    sh:property [
+        sh:path vault:usedIn ; sh:group vshape:InventoryGroupLinks ; sh:order 21 ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ; sh:class vault:Device ;
+        sh:message "usedIn is one vault:Device (a host, a board unit, any inventory unit)." ;
+    ] ;
+    sh:property [
+        sh:path vault:reservedFor ; sh:group vshape:InventoryGroupLinks ; sh:order 22 ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI ;
+        sh:or ( [ sh:class vault:Device ] [ sh:class vault:Project ] ) ;
+        sh:message "reservedFor is one vault:Device or one vault:Project." ;
+    ] ;
+    sh:property [
+        sh:path vault:orderId ; sh:group vshape:InventoryGroupSource ; sh:order 91 ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:pattern "^[0-9]{10,25}$" ;
+        sh:message "orderId is one string of digits, as in the order email." ;
+    ] ;
+    sh:property [
+        sh:path vault:receivedOn ; sh:group vshape:InventoryGroupSource ; sh:order 92 ;
+        sh:maxCount 1 ; sh:datatype xsd:date ;
+        sh:message "receivedOn is one xsd:date." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/inventory> ;
+        sh:message "usedIn needs usageStatus UsageInUse." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:usedIn ?d .
+                FILTER NOT EXISTS { $this vault:usageStatus vault:UsageInUse }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/inventory> ;
+        sh:message "reservedFor needs usageStatus UsageReserved." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:reservedFor ?d .
+                FILTER NOT EXISTS { $this vault:usageStatus vault:UsageReserved }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/inventory> ;
+        sh:message "statusSince needs a usageStatus." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:statusSince ?d .
+                FILTER NOT EXISTS { $this vault:usageStatus ?s }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/inventory> ;
+        sh:message "A unit is not used in or reserved for itself." ;
+        sh:select """
+            SELECT $this WHERE {
+                { $this vault:usedIn $this } UNION { $this vault:reservedFor $this }
+            }""" ;
+    ] .
+
+# A project the vault has a note for. The IRI is vid:project-<kebab name>.
+vshape:ProjectShape a sh:NodeShape ;
+    sh:targetClass vault:Project ;
+    sh:nodeKind sh:IRI ;
+    sh:pattern "^https://pawelkat\\.github\\.io/vault-ontology/id/project-[a-z0-9]+(-[a-z0-9]+)*$" ;
+    sh:property [
+        sh:path rdfs:label ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "A project has exactly one label." ;
+    ] ;
+    sh:property [
+        sh:path vault:vaultNote ;
+        sh:minCount 1 ; sh:datatype xsd:string ; sh:pattern "^[^/].*\\.md$" ;
+        sh:message "A project has a vaultNote: the vault-relative path of its Markdown note." ;
+    ] ;
+    sh:message "A project IRI is vid:project-<kebab name> (for example vid:project-vaulttune)." .
