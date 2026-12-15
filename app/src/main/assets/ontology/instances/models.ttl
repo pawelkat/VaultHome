@@ -1,0 +1,99 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Models as installed on a device. Only recorded facts; an absent property means "not recorded".
+# configuredContext is the launch setting (-c), not the live n_ctx.
+
+# Nitro5. Sources: Notes/llama.cpp Nitro.md, Notes/VaultSearch reproduce.md (unit ExecStart: -m ~/models/Qwen3.5-4B-Q4_K_M.gguf -c 24576).
+# The GGUF repo and file size are not recorded.
+vid:nitro5-qwen3.5-4b-q4_k_m a vault:ChatModel ;
+    rdfs:label "Qwen3.5-4B Q4_K_M" ;
+    vault:modelId "qwen3.5-4b-q4_k_m" ;
+    vault:hostedOn vid:nitro5 ;
+    vault:modelFamily "Qwen3.5" ;
+    vault:parameterSize "4B" ;
+    vault:quantization "Q4_K_M" ;
+    vault:fileFormat "GGUF" ;
+    vault:fileName "Qwen3.5-4B-Q4_K_M.gguf" ;
+    vault:configuredContext "24576"^^xsd:positiveInteger .
+
+# TowerX. Source: Notes/llama.cpp TowerX.md (checked 2026-11-23; GET /props reported n_ctx 16384).
+vid:towerx-qwen3.5-9b-q5_k_m a vault:ChatModel ;
+    rdfs:label "Qwen3.5-9B Q5_K_M" ;
+    vault:modelId "qwen3.5-9b-q5_k_m" ;
+    vault:hostedOn vid:towerx ;
+    vault:modelFamily "Qwen3.5" ;
+    vault:parameterSize "9B" ;
+    vault:quantization "Q5_K_M" ;
+    vault:fileFormat "GGUF" ;
+    vault:fileName "Qwen3.5-9B-Q5_K_M.gguf" ;
+    vault:fileSizeBytes "6577841376"^^xsd:positiveInteger ;
+    vault:huggingFaceRepo "unsloth/Qwen3.5-9B-GGUF" ;
+    vault:configuredContext "16384"^^xsd:positiveInteger .
+
+# TowerX switch option. Source: Notes/Grok Build - Ternary Bonsai test (TowerX).md
+# (10 GB check, 2026-11-30). configuredContext is the allowlist -c. The q4_0 KV
+# cache, batch, and sampler flags stay in the host allowlist; they are not caps fields.
+# Same individual as proposed on feat/towerx-bonsai-chatmodel (PR #8).
+vid:towerx-bonsai-2.5-27b-q2_0 a vault:ChatModel ;
+    rdfs:label "Ternary Bonsai 2.5 27B Q2_0" ;
+    vault:modelId "bonsai-2.5-27b-q2_0" ;
+    vault:hostedOn vid:towerx ;
+    vault:modelFamily "Ternary Bonsai" ;
+    vault:parameterSize "27B" ;
+    vault:quantization "Q2_0" ;
+    vault:fileFormat "GGUF" ;
+    vault:fileName "Ternary-Bonsai-2.5-27B-Q2_0.gguf" ;
+    vault:fileSizeBytes "7673194848"^^xsd:positiveInteger ;
+    vault:huggingFaceRepo "prism-ml/Ternary-Bonsai-2.5-27B-gguf" ;
+    vault:configuredContext "32768"^^xsd:positiveInteger .
+
+# TowerX switch option. Source: Notes/Grok Build - Qwen4 35B-A3B test (TowerX).md
+# (10 GB check, 2026-12-04). configuredContext is the allowlist -c.
+# --n-cpu-moe 29, q8_0 KV, mmap, lazy engram on CPU, and the sampler stay in
+# the host allowlist; they are not caps fields. -m is shard 00001
+# (20516282464 bytes). Shard 00002 (11520258240 bytes) sits in the same directory.
+vid:towerx-qwen4-35b-a3b-ud-iq4_xs a vault:ChatModel ;
+    rdfs:label "Qwen4 35B-A3B UD-IQ4_XS" ;
+    vault:modelId "qwen4-35b-a3b-ud-iq4_xs" ;
+    vault:hostedOn vid:towerx ;
+    vault:modelFamily "Qwen4" ;
+    vault:parameterSize "35B" ;
+    vault:quantization "UD-IQ4_XS" ;
+    vault:fileFormat "GGUF" ;
+    vault:fileName "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf" ;
+    vault:fileSizeBytes "20516282464"^^xsd:positiveInteger ;
+    vault:huggingFaceRepo "unsloth/Qwen4-35B-A3B-GGUF" ;
+    vault:configuredContext "57344"^^xsd:positiveInteger .
+
+# Desktop embedder (vault-embed on 127.0.0.1:8081, CPU, float32, dim 768).
+# Sources: Notes/llama.cpp TowerX.md, Notes/VaultSearch reproduce.md (Nitro uses the same script and model id).
+# No provider advertises these yet, so nothing serves them in the graph.
+vid:towerx-embeddinggemma-2 a vault:EmbeddingModel ;
+    rdfs:label "EmbeddingGemma 2 (desktop embedder)" ;
+    vault:hostedOn vid:towerx ;
+    vault:modelFamily "EmbeddingGemma 2" ;
+    vault:quantization "FP32" ;
+    vault:huggingFaceRepo "unsloth/embeddinggemma-2" ;
+    vault:embeddingDim "768"^^xsd:positiveInteger .
+
+vid:nitro5-embeddinggemma-2 a vault:EmbeddingModel ;
+    rdfs:label "EmbeddingGemma 2 (desktop embedder)" ;
+    vault:hostedOn vid:nitro5 ;
+    vault:modelFamily "EmbeddingGemma 2" ;
+    vault:quantization "FP32" ;
+    vault:huggingFaceRepo "unsloth/embeddinggemma-2" ;
+    vault:embeddingDim "768"^^xsd:positiveInteger .
+
+# S24 Ultra, on-device search (VaultHome). Sources: Notes/VaultHome.md (text-only 270M .litertlm via LiteRT-LM),
+# VaultHome code model/Embedder.kt and index/SearchConfig.kt (VECTOR_DIM = 256, CPU backend).
+vid:s24-embeddinggemma-2-270m a vault:EmbeddingModel ;
+    rdfs:label "EmbeddingGemma 2 text-only 270M" ;
+    vault:hostedOn vid:s24 ;
+    vault:modelFamily "EmbeddingGemma 2" ;
+    vault:parameterSize "270M" ;
+    vault:fileFormat "litertlm" ;
+    vault:huggingFaceRepo "litert-community/embeddinggemma-2-text-270m-litert-lm" ;
+    vault:embeddingDim "256"^^xsd:positiveInteger .

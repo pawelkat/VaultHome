@@ -18,6 +18,8 @@ data class ProviderState(
     val errors: Map<String, String> = emptyMap(),
     /** Exact raw payload and source metadata per device, for the caps JSON sheet. */
     val evidence: Map<String, CapsEvidence> = emptyMap(),
+    /** Devices whose caps document is not caps v3 (device -> its schemaVersion): no providers until the host updates. */
+    val outdated: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -165,7 +167,9 @@ object ProviderMonitor {
 
     private fun applyAllFrom(replies: List<QueryReply>, now: Long) {
         for (hit in replies) {
-            val providers = ProviderManifest.parse(hit.payload).getOrNull() ?: continue
+            val parsed = ProviderManifest.parse(hit.payload)
+            // An outdated (v2) document still belongs to its device: apply() records the "caps outdated" marker.
+            val providers = parsed.getOrNull() ?: if (parsed.exceptionOrNull() is CapsOutdatedException) emptyList() else continue
             val ids = providers.map { it.device }.toSet() + CapsDocument.devices(hit.payload)
             for (id in ids) {
                 if (id.isNotBlank()) {
@@ -223,7 +227,7 @@ object ProviderMonitor {
             val healthOk = health != null && CapsFromProbe.healthOk(health.first, health.second)
             val nCtx = props?.takeIf { it.first in 200..299 }?.let { CapsFromProbe.nCtxFromProps(it.second) }
             if (healthOk || nCtx != null) {
-                val json = CapsFromProbe.syntheticV2(device, root, nCtx, ready = healthOk)
+                val json = CapsFromProbe.syntheticV3(device, root, nCtx, ready = healthOk)
                 val stale = mutable.value.alive[device] == false
                 val note = if (!healthOk) " /health not ok, nCtx from /props" else null
                 apply(
@@ -253,7 +257,8 @@ object ProviderMonitor {
         propsJson: String? = null,
         registryJson: String? = null,
     ) {
-        val providers = ProviderManifest.forDevice(json, device)
+        val old = ProviderManifest.outdated(json)?.takeIf { CapsDocument.describes(json, device) }
+        val providers = if (old != null) null else ProviderManifest.forDevice(json, device)
         // Documents without provider nodes (sync status, software inventory, ZenohSession) are still this device's caps.
         if (providers == null && !(source != CapsSource.Registry && isFor(json, device))) return
         val list = providers?.stamped(source, atMs, stale)
@@ -261,9 +266,14 @@ object ProviderMonitor {
         if (!stale) ev.toRecord()?.let(store::put)
         mutable.update { s ->
             s.copy(
-                manifests = if (list != null) s.manifests + (device to list) else s.manifests,
+                manifests = when {
+                    old != null -> s.manifests - device
+                    list != null -> s.manifests + (device to list)
+                    else -> s.manifests
+                },
                 evidence = s.evidence + (device to ev),
                 errors = if (error == null) s.errors - device else s.errors + (device to error),
+                outdated = if (old != null) s.outdated + (device to old.version) else s.outdated - device,
             )
         }
     }

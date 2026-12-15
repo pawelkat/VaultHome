@@ -221,6 +221,11 @@ fun SearchScaffold(
             if (includeActions) actions()
         }
     }
+    // Remote/local badge: remote chat providers from the Ask providers graph (live caps, else the bundled ontology).
+    val askProviderState by com.vaulthome.app.ask.ProviderMonitor.state.collectAsStateWithLifecycle()
+    val remoteAskIds = com.vaulthome.app.ask.ProviderRouting.remoteChatIds(
+        com.vaulthome.app.ask.ProviderRouting.all(askProviderState.manifests, askSettings, outdated = askProviderState.outdated.keys),
+    )
     Box(Modifier.fillMaxSize().systemBarsPadding().then(if (fieldAtBottom) Modifier.imePadding() else Modifier)) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Top bar: [remote/local] [Search ◯ Ask] [Settings]. In Ask mode the reindex action moves here
@@ -228,7 +233,7 @@ fun SearchScaffold(
             if (topBar != null || askSettings.askEnabled || fieldAtBottom) {
                 TopBarRow(
                     askSwitch = if (!askSettings.askEnabled) null else { m ->
-                        CompactAskSwitch(askMode = askMode, target = askSettings.target, modifier = m) { mode ->
+                        CompactAskSwitch(askMode = askMode, target = askSettings.target(remoteAskIds), modifier = m) { mode ->
                             close()
                             if (mode != askMode) askVm.modeChanged()
                             askStore.update { it.copy(askMode = mode) }

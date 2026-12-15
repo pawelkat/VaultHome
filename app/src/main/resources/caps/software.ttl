@@ -12,6 +12,10 @@ vid:grok-cli a vault:Software ;
     rdfs:label "grok CLI" ;
     rdfs:comment "The grok command. grok --version prints a first line 'grok <version> (<hash>) [<channel>]'. Confirmed on TowerX for 1.0.106 on 2026-12-08." .
 
+vid:vault-ontology a vault:Software ;
+    rdfs:label "vault-ontology (this repository)" ;
+    rdfs:comment "The ontology, shapes, JSON-LD contexts and instances in pawelkat/vault-ontology, and the copy in the vault under Ontology/. A drift finding names it when an entity runs an older ontology commit than main. No release is recorded." .
+
 vid:vault-events a vault:Software ;
     rdfs:label "vault-events" ;
     rdfs:comment "The vault-events binary that hosts doorbell workers. Its build string is vault-events <semver>+<short sha>. No targetRelease points here." .
@@ -89,7 +93,7 @@ vid:release-vaulthome-ab3d30f a vault:SoftwareRelease ;
     vault:revision "ab3d30f" ;
     rdfs:comment "VaultHome commit ab3d30f (graph page fix). vault-events peers showed vaulthome 0.1.0+ab3d30f on the S24 on 2026-12-11. Not a target." .
 
-# Components a device can list in its software inventory (SoftwareInventory in caps v2).
+# Components a device can list in its software inventory (SoftwareInventory in caps v3).
 # Version sources, checked in VaultSearch main f10d3a4 and the vault (2026-12-12):
 #   vault-events: net::build_version() = <crate version>+<short sha> (presence), a build.rs embeds the sha.
 #   vault-searchd: Cargo workspace version 0.1.0. It has no build.rs, no --version flag and no version
@@ -132,3 +136,10 @@ vid:release-llama-server-b12977 a vault:SoftwareRelease ;
     vault:softwareVersion "b12977" ;
     vault:revision "1579b0254" ;
     rdfs:comment "llama.cpp build 12977, commit 1579b0254. /props build_info printed b12977-1579b0254 on towerx on 2026-12-11; llama-server --version printed version: 1.1.1-dev (build 12977, commit 1579b0254) on 2026-12-04. The version is the build number because llama.cpp has no stable semver. Not a target." .
+
+# Zorg bridge for Zenoh devices that do not run vault-events (ontology/zorg.ttl, zorg:DeviceBridge).
+# Source: vault note Notes/Zenoh MCP Device Bridge.md (public repo github.com/pawelkat/ZenohMcpDeviceBridge, deployed on
+# note4c 2026-11-22). Licence and release not checked here; no release node.
+vid:zenoh-mcp-device-bridge a vault:Software ;
+    rdfs:label "zenoh-mcp-device-bridge" ;
+    rdfs:comment "Rust program that answers devices/<id>/manifest and devices/<id>/call/<tool> for Zenoh devices (the ESP32 power board) and offers their tools over MCP. Runs on note4c." .

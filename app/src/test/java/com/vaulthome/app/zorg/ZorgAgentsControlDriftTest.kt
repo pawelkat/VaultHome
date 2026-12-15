@@ -25,13 +25,16 @@ class ZorgAgentsControlDriftTest {
 
     @Test fun everyAgentFromTheInstancesNestedUnderItsHost() {
         assertEquals(
-            listOf("agent-latitude-grok", "agent-nitro5-grok", "agent-s24-grok4", "agent-towerx-coding-agent", "agent-towerx-grok", "agent-towerx-llama"),
+            listOf(
+                "agent-latitude-grok", "agent-nitro5-grok", "agent-nitro5-qwen", "agent-s24-grok4", "agent-towerx-coding-agent",
+                "agent-towerx-grok", "agent-towerx-llama", "agent-towerx-qwen",
+            ),
             model.agents.map { it.id }.sorted(),
         )
-        assertEquals(listOf("agent-towerx-coding-agent", "agent-towerx-grok", "agent-towerx-llama"), model.agentsOn(V + "towerx").map { it.id })
+        assertEquals(listOf("agent-towerx-coding-agent", "agent-towerx-grok", "agent-towerx-qwen", "agent-towerx-llama"), model.agentsOn(V + "towerx").map { it.id })
         assertEquals(listOf("agent-s24-grok4"), model.agentsOn(V + "s24").map { it.id })
         assertEquals(listOf("agent-latitude-grok"), model.agentsOn(V + "latitude").map { it.id })
-        assertEquals(listOf("agent-nitro5-grok"), model.agentsOn(V + "nitro5").map { it.id })
+        assertEquals(listOf("agent-nitro5-grok", "agent-nitro5-qwen"), model.agentsOn(V + "nitro5").map { it.id })
         assertTrue(model.agentsOn(V + "box").isEmpty())
     }
 
@@ -80,7 +83,7 @@ class ZorgAgentsControlDriftTest {
     @Test fun agentRowsIncludeOfflineAndColourFromLiveliness() {
         val tokens = mapOf("vault/workers/towerx-grok" to true, "vault/workers/towerx-llama" to false)
         val rows = ZorgCardExtras.agentRows(model, m("towerx")) { tokens[it] }.associateBy { it.agent.id }
-        assertEquals(3, rows.size)
+        assertEquals(4, rows.size)
         assertEquals(true, rows.getValue("agent-towerx-grok").alive)
         assertEquals(StatusTone.Good, rows.getValue("agent-towerx-grok").tone)
         assertEquals(StatusTone.Bad, rows.getValue("agent-towerx-llama").tone) // assimilated and gone
@@ -88,7 +91,7 @@ class ZorgAgentsControlDriftTest {
         assertTrue(rows.getValue("agent-towerx-grok").text.contains("Intelligent agent"))
         assertTrue(rows.getValue("agent-towerx-llama").text.contains("Tool worker"))
         assertTrue(ZorgCardExtras.agentsProblem(rows.values.toList()))
-        assertEquals("3 agents · 1 online · 1 offline", ZorgCardExtras.agentsSummary(ZorgCardExtras.agentRows(model, m("towerx")) { tokens[it] }))
+        assertEquals("4 agents · 1 online · 1 offline", ZorgCardExtras.agentsSummary(ZorgCardExtras.agentRows(model, m("towerx")) { tokens[it] }))
 
         val lat = ZorgCardExtras.agentRows(model, m("latitude")) { false }.single()
         assertEquals(StatusTone.Neutral, lat.tone) // Candidate offline is not a problem

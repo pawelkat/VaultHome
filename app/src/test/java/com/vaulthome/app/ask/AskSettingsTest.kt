@@ -4,6 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AskSettingsTest {
+    /** Remote chat provider ids as the Ask providers graph gives them (worker ids). */
+    private val REMOTE = setOf("nitro5-qwen", "towerx-qwen")
+
     @Test fun defaults() {
         val s = AskSettings()
         assertEquals(emptySet<String>(), s.excludedProviderIds)
@@ -22,9 +25,9 @@ class AskSettingsTest {
         assertEquals(false, AskSettings().askActive)
         assertEquals(true, AskSettings(askMode = true).askActive)
         assertEquals(false, AskSettings(askEnabled = false, askMode = true).askActive)
-        assertEquals(AskTarget.Remote, AskSettings().target)
-        assertEquals(AskTarget.Remote, AskSettings(excludedProviderIds = setOf(ProviderRouting.TOWERX_PROVIDER_ID)).target)
-        assertEquals(AskTarget.Local, AskSettings(excludedProviderIds = setOf(ProviderRouting.NITRO_PROVIDER_ID, ProviderRouting.TOWERX_PROVIDER_ID)).target)
+        assertEquals(AskTarget.Remote, AskSettings().target(REMOTE))
+        assertEquals(AskTarget.Remote, AskSettings(excludedProviderIds = setOf("towerx-qwen")).target(REMOTE))
+        assertEquals(AskTarget.Local, AskSettings(excludedProviderIds = setOf("nitro5-qwen", "towerx-qwen")).target(REMOTE))
     }
 
     @Test fun excludeUnpinsAndParseRoundTrips() {
@@ -39,6 +42,12 @@ class AskSettingsTest {
     }
 
     @Test fun migrateExcludedOnceFromOldFlags() {
+        // The old per-device flags map to the worker ids of that device's chat providers in the bundled ontology.
+        AskProviderGraph.instances = com.vaulthome.app.zorg.ZorgOntologyAssets.askInstances(com.vaulthome.app.zorg.ZorgFixtures::open)
+        try { migrateWithOntology() } finally { AskProviderGraph.instances = emptyList() }
+    }
+
+    private fun migrateWithOntology() {
         assertEquals(emptySet<String>(), AskSettings.migrateExcluded(null, nitroEnabled = true, towerxEnabled = true))
         assertEquals(setOf("nitro5-qwen"), AskSettings.migrateExcluded(null, nitroEnabled = false, towerxEnabled = true))
         assertEquals(setOf("towerx-qwen"), AskSettings.migrateExcluded(null, nitroEnabled = true, towerxEnabled = false))
@@ -51,6 +60,6 @@ class AskSettingsTest {
     @Test fun topBarBadgeLabels() {
         assertEquals("Remote · none available", AskBadge.label(AskTarget.Remote))
         assertEquals("Local · on-device", AskBadge.label(AskTarget.Local))
-        assertEquals("Remote · none available", AskBadge.label(AskSettings().target))
+        assertEquals("Remote · none available", AskBadge.label(AskSettings().target(REMOTE)))
     }
 }

@@ -40,7 +40,7 @@ class ChatCompleteTest {
         var searches = 0
         val o = AskOrchestrator(
             gw,
-            { AskSettings(pinnedProviderId = ProviderRouting.TOWERX_PROVIDER_ID) },
+            { AskSettings(pinnedProviderId = "towerx-qwen") },
             search = { searches++; error("search should not run") },
         )
         val history = listOf(
@@ -64,7 +64,7 @@ class ChatCompleteTest {
         val gw = FakeNitro()
         val o = AskOrchestrator(
             gw,
-            { AskSettings(excludedProviderIds = setOf(ProviderRouting.TOWERX_PROVIDER_ID)) },
+            { AskSettings(excludedProviderIds = setOf("towerx-qwen")) },
             search = { emptyList() },
         )
         o.ask("What is open?")

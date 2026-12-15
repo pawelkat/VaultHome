@@ -67,7 +67,7 @@ class ProvidersScreenTest {
     }
 
     @Test fun capsBodyShowsTheExactRawPayload() {
-        val raw = """{"schemaVersion":2,"@graph":[{"@id":"towerx-qwen","hostedOn":{"deviceId":"towerx"}}]}"""
+        val raw = """{"schemaVersion":3,"@graph":[{"@id":"towerx-qwen","hostedOn":{"deviceId":"towerx"}}]}"""
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface {

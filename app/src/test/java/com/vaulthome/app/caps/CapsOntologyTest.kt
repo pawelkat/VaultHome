@@ -27,8 +27,11 @@ class OntologyTermsTest {
 
     @Test fun rangeAndSubclassAreIndexed() {
         assertEquals("http://www.w3.org/2001/XMLSchema#dateTime", CapsFixtures.terms.term(vault + "observedAt")!!.range)
-        assertTrue(CapsFixtures.terms.isSubClassOf(vault + "LlmChatProvider", vault + "Provider"))
-        assertFalse(CapsFixtures.terms.isSubClassOf(vault + "ZenohSession", vault + "Provider"))
+        val zorg = "https://pawelkat.github.io/vault-ontology/zorg#"
+        assertTrue(CapsFixtures.terms.isSubClassOf(zorg + "ChatProvider", zorg + "AskProvider"))
+        assertTrue(CapsFixtures.terms.isSubClassOf(zorg + "CodingAgent", zorg + "AutonomousAgent"))
+        assertFalse(CapsFixtures.terms.isSubClassOf(zorg + "SearchIndex", zorg + "AskProvider"))
+        assertFalse(CapsFixtures.terms.isSubClassOf(vault + "ZenohSession", zorg + "AskProvider"))
     }
 
     @Test fun jsonFieldAndJsonValueAreIndexed() {

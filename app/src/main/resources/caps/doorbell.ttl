@@ -3,6 +3,7 @@
 @prefix owl:   <http://www.w3.org/2002/07/owl#> .
 @prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
 @prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
 
 # Doorbell / worker protocol (JSON-LD v1), advertised on Zenoh:
 #   vault/workers/<worker>     liveliness + status snapshot
@@ -12,7 +13,7 @@
 # Source: vault note "Agent Doorbell and Callbacks over Zenoh", section 4
 # (registrar revision, 2026-11-20) and "Architecture decision (2026-11-29)".
 # Same namespace as core.ttl. Wire keys are ontology local names (camelCase);
-# enum values are the named-individual local names (caps v2 pattern).
+# enum values are the named-individual local names (caps v3 pattern).
 # Omit a key when the value is unknown or does not apply; never JSON null.
 # TowerX (VaultSearch #12) serves worker liveliness, request ingress, and callbacks.
 # Registrar placement (box hub vs note4c) is still open.
@@ -33,10 +34,10 @@ vault:Worker a owl:Class ;
     rdfs:subClassOf vault:HostedService ;
     rdfs:label "Worker" ;
     vault:jsonValue "Worker" ;
-    rdfs:comment "A doorbell worker on one Device (Qwen through a chat proxy, or grok -p). Advertised by the liveliness token vault/workers/<workerId>. Requests arrive on vault/request/<workerId> and, for Vaultgram, as request notes with to set to the workerId. Distinct from a Provider: vid:towerx-qwen is the chat provider; the worker IRI is vid:worker-towerx-qwen, and workerId is the Zenoh key suffix towerx-qwen." .
+    rdfs:comment "A doorbell worker on one Device (Qwen through a chat proxy, or grok -p). Advertised by the liveliness token vault/workers/<workerId>. Requests arrive on vault/request/<workerId> and, for Vaultgram, as request notes with to set to the workerId. Distinct from the agent behind it: vid:agent-towerx-qwen is the chat provider (a zorg:ChatProvider, linked with zorg:runsAsWorker); the worker IRI is vid:worker-towerx-qwen, and workerId is the Zenoh key suffix towerx-qwen." .
 
 [] a owl:AllDisjointClasses ;
-    owl:members ( vault:Worker vault:Provider vault:Model vault:ZenohRouter vault:VaultEventsHub vault:VaultEventsAgent ) .
+    owl:members ( vault:Worker zorg:ZorgAgent zorg:SearchIndex vault:Model vault:ZenohRouter vault:VaultEventsHub vault:VaultEventsAgent ) .
 
 vault:WorkerStatus a owl:Class ;
     rdfs:label "Worker status" ;
@@ -79,7 +80,7 @@ vault:LlamaSwitch a vault:RunnerKind, owl:NamedIndividual ;
 vault:StrandsAgent a vault:RunnerKind, owl:NamedIndividual ;
     rdfs:label "Strands agent" ; vault:jsonValue "StrandsAgent" ;
     vault:jsonDoc "worker" ;
-    rdfs:comment "A coding agent loop built on the Strands Agents SDK (Rust crates strands and strands-harness), reached through a doorbell request on the existing key vault/request/<workerId>, not on a dedicated agent key. The capability it offers is a vault:CodingAgentProvider in caps v2, linked from the provider by vault:handledByWorker. Named for the runner mechanism, like GrokCli, and not for the model: the model is whatever the backing chat provider serves." .
+    rdfs:comment "A coding agent loop built on the Strands Agents SDK (Rust crates strands and strands-harness), reached through a doorbell request on the existing key vault/request/<workerId>, not on a dedicated agent key. The capability it offers is a zorg:CodingAgent in caps v3, linked from the agent by vault:handledByWorker. Named for the runner mechanism, like GrokCli, and not for the model: the model is whatever the backing chat provider serves." .
 
 vault:DoorbellRequest a owl:Class ;
     rdfs:label "Doorbell request" ;
@@ -162,7 +163,7 @@ vault:Error a vault:RequestStatus, owl:NamedIndividual ;
 vault:workerId a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "worker id" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Worker vault:WorkerSnapshot vault:WorkerRuntime ) ] ; rdfs:range xsd:string ;
     vault:jsonField "workerId" ; vault:jsonDoc "worker" ;
-    rdfs:comment "Zenoh key suffix and the request to field (for example towerx-qwen, towerx-grok, nitro5-qwen, nitro5-grok, latitude-grok). Not the same string as the worker IRI local name, which is worker-<workerId> so it does not collide with a provider IRI. The caps v2 snapshot node (WorkerRuntime or WorkerSnapshot) reuses the same key and term to say which worker it describes." .
+    rdfs:comment "Zenoh key suffix and the request to field (for example towerx-qwen, towerx-grok, nitro5-qwen, nitro5-grok, latitude-grok). Not the same string as the worker IRI local name, which is worker-<workerId> so it does not collide with a provider IRI. The caps v3 snapshot node (WorkerRuntime or WorkerSnapshot) reuses the same key and term to say which worker it describes." .
 
 vault:workerStatus a owl:ObjectProperty, owl:FunctionalProperty ;
     rdfs:label "worker status" ; rdfs:domain vault:Worker ; rdfs:range vault:WorkerStatus ;
@@ -192,7 +193,7 @@ vault:requestKey a owl:DatatypeProperty, owl:FunctionalProperty ;
 # ---- Worker registry: static facts (what a worker SHOULD be and run with) --------------
 # Worker registry (2026-12-07, Pawel via Grok Bot): instances/workers.ttl is the static
 # registry. It says what a worker is and what it should run with. What it DOES run with is
-# reported live in caps v2 (vault:WorkerRuntime / vault:WorkerSnapshot in core.ttl).
+# reported live in caps v3 (vault:WorkerRuntime / vault:WorkerSnapshot in core.ttl).
 # Everything below is TTL only: none of these properties has a jsonField, so doorbell-v1
 # payloads, contexts and schemas are unchanged. Leave a property out when the vault has no
 # source for it. vault:targetRelease is the release the worker should be on. The live
@@ -321,7 +322,7 @@ vault:scheduledAt a owl:DatatypeProperty, owl:FunctionalProperty ;
 vault:onMiss a owl:ObjectProperty, owl:FunctionalProperty ;
     rdfs:label "on miss" ; rdfs:domain vault:DoorbellRequest ; rdfs:range vault:OnMiss ;
     vault:jsonField "onMiss" ; vault:jsonDoc "request" ;
-    rdfs:comment "Only for mode At. Omit otherwise. The note's YAML used on_miss; the wire name is onMiss (caps v2 camelCase)." .
+    rdfs:comment "Only for mode At. Omit otherwise. The note's YAML used on_miss; the wire name is onMiss (caps v3 camelCase)." .
 
 vault:expires a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "expires" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:duration ;
@@ -347,6 +348,11 @@ vault:maxTurns a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "max turns" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:positiveInteger ;
     vault:jsonField "maxTurns" ; vault:jsonDoc "request" ;
     rdfs:comment "Optional cap on how many turns a GrokCli job may take (integer >= 1). The worker computes a budget of 1, or of its host-local approved budget (VAULT_DOORBELL_GROK_MAX_TURNS_APPROVED, default 30) only when approved is true and from is on that worker's trusted-sender list. maxTurns may only lower that budget; it is clamped to the budget and can never raise it. Omit to use the budget as-is. QwenProxy ignores this field." .
+
+vault:sessionRef a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "session ref" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:string ;
+    vault:jsonField "sessionRef" ; vault:jsonDoc "request" ;
+    rdfs:comment "Optional agent session id to resume (for example a Strands session that an earlier request started on the same worker). Omit to start a new session. The worker decides which session ids it knows and what a valid id looks like; on the wire it is one non-empty string. Additive to doorbell v1 (2026-12-12): requests without it stay valid." .
 
 vault:requestBody a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "body" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:DoorbellRequest vault:DoorbellResultNote ) ] ; rdfs:range xsd:string ;
@@ -377,7 +383,7 @@ vault:resultRef a owl:DatatypeProperty, owl:FunctionalProperty ;
 # Source: vault note "Vaultgram" (2026-12-07), section "For Ontek: ontology changes".
 # Reused unchanged: DoorbellRequestRecord is the request note class (no VaultgramRequest
 # subclass); requestId, fromActor, toActor, requestMode, scheduledAt, onMiss, expires,
-# timeout, callbackBot, approved, maxTurns, requestBody, requestStatus, reason, timestamp.
+# timeout, callbackBot, approved, maxTurns, sessionRef, requestBody, requestStatus, reason, timestamp.
 # New: DoorbellResultNote, requestRef, resultWorker, DeliveryChannel and deliveredVia,
 # and the result-note states InProgress and Blocked.
 # Path patterns (also in shapes/doorbell.shacl.ttl and the JSON schemas):

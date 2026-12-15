@@ -41,6 +41,11 @@ object ZorgOntologyAssets {
 
     fun bundled(open: (String) -> String): List<OntologySourceFile> = FILES.map { OntologySourceFile(it, open("$DIR/$it")) }
 
+    /** Instance files the Ask providers graph loads (static): the bundled instances plus models.ttl. */
+    val ASK_INSTANCES = FILES.filter { it.startsWith("instances/") } + "instances/models.ttl"
+
+    fun askInstances(open: (String) -> String): List<OntologySourceFile> = ASK_INSTANCES.map { OntologySourceFile(it, open("$DIR/$it")) }
+
     fun pinned(open: (String) -> String): String = open("$DIR/PINNED").trim()
 
     /** Vault paths ("Ontology/devices.ttl", "Ontology/ontology/zorg.ttl", ...) that may replace bundled [name]. */

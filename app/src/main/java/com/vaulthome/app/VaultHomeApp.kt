@@ -91,6 +91,7 @@ class AppGraph(app: Application) {
         // PR-B: replace with the Gemma 4 E2B LiteRT-LM engine.
         local = com.vaulthome.app.ask.LocalAnswerEngineStub,
         manifests = { com.vaulthome.app.ask.ProviderMonitor.state.value.manifests },
+        outdated = { com.vaulthome.app.ask.ProviderMonitor.state.value.outdated.keys },
         deviceAlive = { com.vaulthome.app.ask.ProviderMonitor.alive(it) },
         healthSample = { com.vaulthome.app.ask.ProviderHealth.sample(it) },
         onHealth = { device, ok, detail ->
@@ -102,6 +103,12 @@ class AppGraph(app: Application) {
     )
 
     init {
+        // Ask providers graph: bundled ontology instances (static named graphs); Oxigraph in debug builds.
+        runCatching {
+            val open: (String) -> String = { p -> app.assets.open(p).use { it.readBytes().toString(Charsets.UTF_8) } }
+            com.vaulthome.app.ask.AskProviderGraph.instances = com.vaulthome.app.zorg.ZorgOntologyAssets.askInstances(open)
+        }
+        com.vaulthome.app.ask.AskProviderGraph.oxigraph = { files -> com.vaulthome.app.zorg.ZorgEngines.create(app, files) }
         // Agent chat fallback: read Agents/Results/YYYY-MM/<id>.md from the synced vault (read-only).
         com.vaulthome.app.ask.AgentChatMonitor.resultReader = { rel -> reader.findByPath(rel)?.let { reader.readText(it.uri) } }
         com.vaulthome.app.ask.ProviderMonitor.bind(

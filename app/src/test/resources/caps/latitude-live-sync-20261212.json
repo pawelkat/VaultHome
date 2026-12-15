@@ -1,5 +1,5 @@
 {
-  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v3.jsonld",
   "@graph": [
     {
       "@id": "https://pawelkat.github.io/vault-ontology/id/latitude-agent-sync",
@@ -56,5 +56,5 @@
       "zenohRole": "client"
     }
   ],
-  "schemaVersion": 2
+  "schemaVersion": 3
 }

@@ -11,7 +11,14 @@ data class ZTriple(val s: String, val p: String, val o: String, val objectIsLite
  * shipped (release builds, JVM unit tests). Built from the app's own Turtle parser; RDF collections are dropped
  * (no query here reads them) and blank nodes keep the parser's labels.
  */
-class ZorgTriples(val triples: List<ZTriple>) {
+class ZorgTriples(
+    val triples: List<ZTriple>,
+    /** Statements from files whose name starts with [LIVE_PREFIX] (live caps documents). */
+    val live: Set<ZTriple> = emptySet(),
+    /** Statements from every other file; a statement can be in both. Defaults to everything not live. */
+    static: Set<ZTriple>? = null,
+) {
+    val static: Set<ZTriple> = static ?: (triples.toSet() - live)
     private val bySubject: Map<String, List<ZTriple>> = triples.groupBy { it.s }
     private val byPredicate: Map<String, List<ZTriple>> = triples.groupBy { it.p }
 
@@ -43,22 +50,28 @@ class ZorgTriples(val triples: List<ZTriple>) {
         withPredicate(Turtle.RDF_TYPE).filter { it.o in classes }.mapTo(LinkedHashSet()) { it.s }
 
     companion object {
+        /** File names (named graphs) of live caps documents; the Ask providers query lets their values win. */
+        const val LIVE_PREFIX = "live/"
+
         fun parse(files: List<OntologySourceFile>): ZorgTriples {
             val out = ArrayList<ZTriple>()
+            val live = HashSet<ZTriple>()
+            val static = HashSet<ZTriple>()
             for (f in files) {
+                val into = if (f.name.startsWith(LIVE_PREFIX)) live else static
                 val doc = Turtle.parse(f.text)
                 for (t in doc.triples) {
                     val s = t.subject.resolvedIri ?: continue
                     val p = t.predicate.resolvedIri ?: continue
                     val o = t.obj
                     when (o.kind) {
-                        TurtleTermKind.Literal -> out += ZTriple(s, p, lexical(o.display), true)
+                        TurtleTermKind.Literal -> ZTriple(s, p, lexical(o.display), true).let { out += it; into += it }
                         TurtleTermKind.Collection -> Unit
-                        else -> out += ZTriple(s, p, o.resolvedIri ?: o.display, false)
+                        else -> ZTriple(s, p, o.resolvedIri ?: o.display, false).let { out += it; into += it }
                     }
                 }
             }
-            return ZorgTriples(out.distinct())
+            return ZorgTriples(out.distinct(), live, static)
         }
 
         /** `"2026-12-14"^^xsd:date` -> `2026-12-14`, `"S24 Ultra"@en` -> `S24 Ultra`, `true` -> `true`. */

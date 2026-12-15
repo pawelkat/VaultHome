@@ -1,0 +1,45 @@
+# Ask providers (caps v3, vault-ontology zorg:AskProvider model), run by VaultHome on the in-memory graph:
+# the bundled ontology (static, urn:vault:file:<path>), one device's live caps document (urn:vault:file:live/...) and
+# the materialised rdfs:subClassOf closure of every rdf:type (urn:vault:file:inferred/types.nt).
+# Live values win over static ones: scalars through COALESCE; sets (skills, available models) are the live set when
+# the live graph has one, else the static set. askPriority is internal (static only). The worker id is the agent's
+# zorg:runsAsWorker/vault:workerId, else the vid:agent-<workerId> IRI convention (local name without "agent-").
+# AskProviderQuery.kotlin (AskProviderGraph.kt) is the same query for builds without Oxigraph; keep them in step.
+PREFIX rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX vault: <https://pawelkat.github.io/vault-ontology/ns#>
+PREFIX zorg:  <https://pawelkat.github.io/vault-ontology/zorg#>
+SELECT ?p ?kind ?workerId ?device ?label ?endpoint ?transport ?serves ?priority ?skill ?available ?live WHERE {
+  ?p a zorg:AskProvider ; a ?type .
+  ?type rdfs:subClassOf+ zorg:AskProvider ; vault:jsonValue ?kind .
+  OPTIONAL { ?p zorg:runsAsWorker ?w . ?w vault:workerId ?wid }
+  BIND(COALESCE(?wid, REPLACE(STR(?p), "^.*[/#](agent-)?", "")) AS ?workerId)
+  OPTIONAL { ?p vault:hostedOn ?d . OPTIONAL { ?d vault:deviceId ?did } }
+  BIND(COALESCE(?did, REPLACE(STR(?d), "^.*/", "")) AS ?device)
+  OPTIONAL { GRAPH ?gl1 { ?p rdfs:label ?ll } FILTER(STRSTARTS(STR(?gl1), "urn:vault:file:live/")) }
+  OPTIONAL { GRAPH ?gs1 { ?p rdfs:label ?sl } FILTER(!STRSTARTS(STR(?gs1), "urn:vault:file:live/")) }
+  BIND(COALESCE(?ll, ?sl) AS ?label)
+  OPTIONAL { GRAPH ?gl2 { ?p vault:endpointUrl ?le } FILTER(STRSTARTS(STR(?gl2), "urn:vault:file:live/")) }
+  OPTIONAL { GRAPH ?gs2 { ?p vault:endpointUrl ?se } FILTER(!STRSTARTS(STR(?gs2), "urn:vault:file:live/")) }
+  BIND(COALESCE(?le, ?se) AS ?endpoint)
+  OPTIONAL { GRAPH ?gl3 { ?p vault:transport ?lt } FILTER(STRSTARTS(STR(?gl3), "urn:vault:file:live/")) }
+  OPTIONAL { GRAPH ?gs3 { ?p vault:transport ?st } FILTER(!STRSTARTS(STR(?gs3), "urn:vault:file:live/")) }
+  BIND(COALESCE(?lt, ?st) AS ?transport)
+  OPTIONAL { GRAPH ?gl4 { ?p vault:servesModel ?lm } FILTER(STRSTARTS(STR(?gl4), "urn:vault:file:live/")) }
+  OPTIONAL { GRAPH ?gs4 { ?p vault:servesModel ?sm } FILTER(!STRSTARTS(STR(?gs4), "urn:vault:file:live/")) }
+  BIND(COALESCE(?lm, ?sm) AS ?serves)
+  OPTIONAL { ?p zorg:askPriority ?priority }
+  OPTIONAL {
+    { GRAPH ?gl5 { ?p vault:providesSkill ?skill } FILTER(STRSTARTS(STR(?gl5), "urn:vault:file:live/")) }
+    UNION
+    { GRAPH ?gs5 { ?p vault:providesSkill ?skill } FILTER(!STRSTARTS(STR(?gs5), "urn:vault:file:live/"))
+      FILTER NOT EXISTS { GRAPH ?gx5 { ?p vault:providesSkill ?x5 } FILTER(STRSTARTS(STR(?gx5), "urn:vault:file:live/")) } }
+  }
+  OPTIONAL {
+    { GRAPH ?gl6 { ?p vault:availableModel ?available } FILTER(STRSTARTS(STR(?gl6), "urn:vault:file:live/")) }
+    UNION
+    { GRAPH ?gs6 { ?p vault:availableModel ?available } FILTER(!STRSTARTS(STR(?gs6), "urn:vault:file:live/"))
+      FILTER NOT EXISTS { GRAPH ?gx6 { ?p vault:availableModel ?x6 } FILTER(STRSTARTS(STR(?gx6), "urn:vault:file:live/")) } }
+  }
+  BIND(EXISTS { GRAPH ?gl0 { ?p a ?t0 } FILTER(STRSTARTS(STR(?gl0), "urn:vault:file:live/")) } AS ?live)
+}

@@ -61,7 +61,7 @@ class LiveCapsRegressionTest {
         val doc = JSONObject(towerx)
         val g = doc.getJSONArray("@graph")
         g.put(JSONObject().put("@id", "x").put("@type", "SomethingNew").put("hostedOn", JSONObject().put("deviceId", "towerx")))
-        g.put(JSONObject().put("@type", "LlmChatProvider"))
+        g.put(JSONObject().put("@type", "ChatProvider"))
         g.put(JSONObject().put("@id", "y").put("@type", "ChatModel"))
         g.put("not an object")
         g.put(JSONObject().put("@id", "z").put("@type", JSONObject.NULL))
@@ -73,8 +73,8 @@ class LiveCapsRegressionTest {
         assertTrue(ProviderManifest.parse("{not json").isFailure)
         assertTrue(ProviderManifest.parse("""{"schemaVersion":1,"providers":[]}""").isFailure)
         assertTrue(ProviderManifest.parse("[]").isFailure)
-        assertEquals(emptyList<Provider>(), ProviderManifest.parse("""{"schemaVersion":2}""").getOrThrow())
-        assertEquals(null, ProviderManifest.forDevice(towerx.replace("\"schemaVersion\": 2", "\"schemaVersion\": 3"), "towerx"))
+        assertEquals(emptyList<Provider>(), ProviderManifest.parse("""{"schemaVersion":3}""").getOrThrow())
+        assertEquals(null, ProviderManifest.forDevice(towerx.replace("\"schemaVersion\": 3", "\"schemaVersion\": 4"), "towerx"))
     }
 
     @Test fun malformedLiveReplyBecomesAnInlineErrorAndKeepsGoodCaps() {

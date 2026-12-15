@@ -1,0 +1,58 @@
+{
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
+  "@graph": [
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-qwen",
+      "@type": "LlmChatProvider",
+      "accessMode": "ReadOnly",
+      "availableModel": [
+        "https://pawelkat.github.io/vault-ontology/id/towerx-qwen3.5-9b-q5_k_m",
+        "https://pawelkat.github.io/vault-ontology/id/towerx-bonsai-2.5-27b-q2_0"
+      ],
+      "comment": "llama-server behind the chat proxy. Vault search only. Live model: Qwen3.5-9B Q5_K_M. Command: llama-server -ngl 99 -c 16384 --parallel 1 --reasoning off.",
+      "endpointUrl": "https://towerx.tailf52603.ts.net/v1/chat/completions",
+      "hostedOn": {
+        "@id": "https://pawelkat.github.io/vault-ontology/id/towerx",
+        "@type": "Device",
+        "deviceId": "towerx"
+      },
+      "label": "TowerX chat proxy",
+      "nCtx": 16384,
+      "providesSkill": [
+        "VaultSkill"
+      ],
+      "ready": true,
+      "requiresService": [
+        "LlamaServer"
+      ],
+      "scope": "Tailnet",
+      "servesModel": "https://pawelkat.github.io/vault-ontology/id/towerx-qwen3.5-9b-q5_k_m",
+      "transport": "ChatProxy"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-qwen3.5-9b-q5_k_m",
+      "@type": "ChatModel",
+      "configuredContext": 16384,
+      "fileName": "Qwen3.5-9B-Q5_K_M.gguf",
+      "hostedOn": {
+        "@id": "https://pawelkat.github.io/vault-ontology/id/towerx",
+        "@type": "Device",
+        "deviceId": "towerx"
+      },
+      "label": "Qwen3.5-9B Q5_K_M"
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-bonsai-2.5-27b-q2_0",
+      "@type": "ChatModel",
+      "configuredContext": 32768,
+      "fileName": "Ternary-Bonsai-2.5-27B-Q2_0.gguf",
+      "hostedOn": {
+        "@id": "https://pawelkat.github.io/vault-ontology/id/towerx",
+        "@type": "Device",
+        "deviceId": "towerx"
+      },
+      "label": "Ternary Bonsai 2.5 27B Q2_0"
+    }
+  ],
+  "schemaVersion": 2
+}

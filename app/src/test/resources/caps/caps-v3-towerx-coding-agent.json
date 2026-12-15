@@ -1,0 +1,57 @@
+{
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v3.jsonld",
+  "schemaVersion": 3,
+  "@graph": [
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/agent-towerx-coding-agent",
+      "@type": "CodingAgent",
+      "label": "TowerX coding agent",
+      "comment": "ILLUSTRATIVE, not deployed. Shows the coding-agent node that vault-events would publish in the caps document of TowerX, built from values the Strands agent binary on TowerX hands to it. Tool kinds follow the Phase 1 plan in the project note (read, write, edit, shell, one MCP server). Approval and write location follow Pawel's decisions of 2026-12-10: approvalMode ApprovalNone (no approval step mid-run) and workspaceScoped false (unrestricted, the agent may write anywhere). The session flag and turn limit are example values. Security (approvals, write scope, sandboxing) is a deferred TODO for this project.",
+      "hostedOn": {
+        "@id": "https://pawelkat.github.io/vault-ontology/id/towerx",
+        "@type": "Device",
+        "deviceId": "towerx"
+      },
+      "providesSkill": [
+        "CodingAgentSkill"
+      ],
+      "transport": "Doorbell",
+      "scope": "Tailnet",
+      "accessMode": "ReadWrite",
+      "requiresService": [
+        "LlamaServer"
+      ],
+      "usesChatProvider": "https://pawelkat.github.io/vault-ontology/id/agent-towerx-qwen",
+      "handledByWorker": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-coding-agent",
+      "providesToolKind": [
+        "ToolFileRead",
+        "ToolFileWrite",
+        "ToolShell",
+        "ToolMcp"
+      ],
+      "approvalMode": "ApprovalNone",
+      "workspaceScoped": false,
+      "resumableSessions": true,
+      "turnLimit": 30,
+      "ready": true,
+      "activeSessions": 0
+    },
+    {
+      "@id": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-coding-agent-runtime",
+      "@type": "WorkerSnapshot",
+      "runtimeOf": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-coding-agent",
+      "snapshotOf": "https://pawelkat.github.io/vault-ontology/id/worker-towerx-coding-agent",
+      "workerId": "towerx-coding-agent",
+      "publishedOn": "https://pawelkat.github.io/vault-ontology/id/towerx",
+      "observedAt": "2026-12-10T15:30:00+01:00",
+      "binaryVersion": "strands-agent 0.1.0+abcdef0",
+      "gitCommit": "abcdef0",
+      "ontologyVersion": "0.1.0+096b047",
+      "runsRelease": [
+        "https://pawelkat.github.io/vault-ontology/id/release-strands-0.1.0",
+        "https://pawelkat.github.io/vault-ontology/id/release-strands-harness-0.1.0",
+        "https://pawelkat.github.io/vault-ontology/id/release-strands-agent-0.1.0"
+      ]
+    }
+  ]
+}

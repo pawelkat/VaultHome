@@ -1,9 +1,9 @@
 {
-  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v3.jsonld",
   "@graph": [
     {
-      "@id": "https://pawelkat.github.io/vault-ontology/id/nitro5-qwen",
-      "@type": "LlmChatProvider",
+      "@id": "https://pawelkat.github.io/vault-ontology/id/agent-nitro5-qwen",
+      "@type": "ChatProvider",
       "accessMode": "ReadOnly",
       "comment": "Qwen3.5-4B Q4_K_M on llama-server behind the chat proxy; stopped 23:00-07:00 local.",
       "endpointUrl": "https://nitro5.tailf52603.ts.net/v1/chat/completions",
@@ -25,5 +25,5 @@
       "transport": "ChatProxy"
     }
   ],
-  "schemaVersion": 2
+  "schemaVersion": 3
 }

@@ -5,6 +5,7 @@
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix skos:  <http://www.w3.org/2004/02/skos/core#> .
 @prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
 
 # Vault operational ontology, slice 1: provider capabilities.
 # Concepts live under https://pawelkat.github.io/vault-ontology/ns#  (prefix vault:)
@@ -20,7 +21,7 @@
     owl:versionInfo "0.1.0" ;
     owl:imports <https://pawelkat.github.io/vault-ontology/esp32> ;
     owl:imports <https://pawelkat.github.io/vault-ontology/optocoupler> ;
-    rdfs:comment "Typed concepts for devices, the providers they advertise, models, the vault-events sync topology, and the doorbell/worker protocol. Slice 1: provider capabilities. Slice 2: models, Zenoh routers, the vault-events hub and agents. Slice 3: doorbell workers, requests and callbacks (ontology/doorbell.ttl). Slice 4: ESP32 device kinds (ontology/esp32.ttl) and a per-unit InventoryItem class. Slice 5: a named program at a version (vault:SoftwareRelease) and a live observation of a worker (vault:WorkerSnapshot). A WorkerRuntime is a WorkerSnapshot. It is not a kind of software. Slice 6: a coding-agent capability (vault:CodingAgentProvider) with a controlled tool surface and approval vocabulary, for the Strands coding agent project. Slice 7: how a device's vault sync is doing (vault:SyncStatus, a Snapshot published in caps v2) and which programs are installed on a device and running (vault:SoftwareInventory with one vault:InstalledSoftware per program)." .
+    rdfs:comment "Typed concepts for devices, the providers they advertise, models, the vault-events sync topology, and the doorbell/worker protocol. Slice 1: provider capabilities. Slice 2: models, Zenoh routers, the vault-events hub and agents. Slice 3: doorbell workers, requests and callbacks (ontology/doorbell.ttl). Slice 4: ESP32 device kinds (ontology/esp32.ttl) and a per-unit InventoryItem class. Slice 5: a named program at a version (vault:SoftwareRelease) and a live observation of a worker (vault:WorkerSnapshot). A WorkerRuntime is a WorkerSnapshot. It is not a kind of software. Slice 6: a coding-agent capability (zorg:CodingAgent since caps v3) with a controlled tool surface and approval vocabulary, for the Strands coding agent project. Slice 7: how a device's vault sync is doing (vault:SyncStatus, a Snapshot published in caps v3) and which programs are installed on a device and running (vault:SoftwareInventory with one vault:InstalledSoftware per program)." .
 
 # ---- Annotation properties that drive JSON generation ----------------------
 
@@ -30,7 +31,7 @@ vault:jsonField a owl:AnnotationProperty ;
 
 vault:jsonDoc a owl:AnnotationProperty ;
     rdfs:label "JSON document" ;
-    rdfs:comment "The JSON document a jsonField belongs to. Missing means the caps v2 JSON-LD document on vault/caps/<device>." .
+    rdfs:comment "The JSON document a jsonField belongs to. Missing means the caps v3 JSON-LD document on vault/caps/<device>." .
 
 vault:jsonValue a owl:AnnotationProperty ;
     rdfs:label "JSON value" ;
@@ -160,31 +161,10 @@ vault:HostedService a owl:Class ;
     rdfs:label "Hosted service" ;
     rdfs:comment "Abstract. Something that runs on exactly one Device: a provider, a doorbell worker, a Zenoh router, the hub, an agent, or a model." .
 
-vault:Provider a owl:Class ;
-    rdfs:subClassOf vault:HostedService ;
-    rdfs:label "Provider" ;
-    rdfs:comment "A service a device advertises, with skills and typed limits. The JSON field kind is the subclass." .
-
-vault:LlmChatProvider a owl:Class ;
-    rdfs:subClassOf vault:Provider ;
-    rdfs:label "LLM chat provider" ;
-    vault:jsonValue "LlmChatProvider" ;
-    rdfs:comment "A chat model behind a chat proxy (llama-server plus proxy)." .
-
-vault:EmbeddingIndexProvider a owl:Class ;
-    rdfs:subClassOf vault:Provider ;
-    rdfs:label "Embedding index provider" ;
-    vault:jsonValue "EmbeddingIndexProvider" ;
-    rdfs:comment "An embedding search index only. It is not a chat backend." .
-
-vault:CodingAgentProvider a owl:Class ;
-    rdfs:subClassOf vault:Provider ;
-    rdfs:label "Coding agent provider" ;
-    vault:jsonValue "CodingAgentProvider" ;
-    rdfs:comment "An agent loop that calls tools to do coding work (files, shell, web, git, MCP) on a model it reaches through an LlmChatProvider. It is a capability description: what it can do, which model it uses, whether a human approves tool calls, whether sessions resume. Requests reach it through a doorbell Worker (handledByWorker), not through the chat endpoint. Slice 6; see the section at the end of this file." .
-
-[] a owl:AllDisjointClasses ;
-    owl:members ( vault:LlmChatProvider vault:EmbeddingIndexProvider vault:CodingAgentProvider ) .
+# Caps v3 (breaking): there is no generic provider class any more (README, "Caps v3 migration").
+# What answers an Ask is a Zorg agent now: zorg:AskProvider with zorg:ChatProvider and zorg:CodingAgent
+# (ontology/zorg.ttl). The embedding index is zorg:SearchIndex, a hosted service that is not an agent.
+# Properties shared by all of them have the anonymous domain [ owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ].
 
 vault:Skill a owl:Class ;
     rdfs:label "Skill" ;
@@ -230,7 +210,7 @@ vault:SearchSkill a vault:Skill, owl:NamedIndividual ;
 
 vault:CodingAgentSkill a vault:Skill, owl:NamedIndividual ;
     rdfs:label "coding-agent" ; vault:jsonValue "CodingAgentSkill" ;
-    rdfs:comment "Take a coding task and carry it out with tools, over several model turns. The capability id is the label coding-agent; the wire value is CodingAgentSkill, like VaultSkill. Only a CodingAgentProvider advertises it. The tool surface is vault:providesToolKind on the provider, not vault:hasTool on this skill, because the tools are chosen per process and not by the skill." ;
+    rdfs:comment "Take a coding task and carry it out with tools, over several model turns. The capability id is the label coding-agent; the wire value is CodingAgentSkill, like VaultSkill. Only a zorg:CodingAgent advertises it. The tool surface is vault:providesToolKind on the provider, not vault:hasTool on this skill, because the tools are chosen per process and not by the skill." ;
     vault:requiresService vault:LlamaServer .
 
 vault:vault_search a vault:Tool, owl:NamedIndividual ; rdfs:label "vault_search" ; vault:jsonValue "vault_search" .
@@ -255,7 +235,7 @@ vault:Local   a vault:Scope, owl:NamedIndividual ; rdfs:label "local"   ; vault:
 
 vault:ReadOnly a vault:AccessMode, owl:NamedIndividual ; rdfs:label "read-only" ; vault:jsonValue "ReadOnly" .
 vault:ReadWrite a vault:AccessMode, owl:NamedIndividual ; rdfs:label "read-write" ; vault:jsonValue "ReadWrite" ;
-    rdfs:comment "The provider may change state outside itself: write files, run commands, call tools with side effects. Used by a CodingAgentProvider whose tool surface includes such a tool kind (see vault:hasSideEffects). Chat and embedding providers stay ReadOnly." .
+    rdfs:comment "The provider may change state outside itself: write files, run commands, call tools with side effects. Used by a zorg:CodingAgent whose tool surface includes such a tool kind (see vault:hasSideEffects). Chat and embedding providers stay ReadOnly." .
 
 vault:LlamaServer a vault:Service, owl:NamedIndividual ;
     rdfs:label "llama-server" ; vault:jsonValue "LlamaServer" ;
@@ -270,32 +250,32 @@ vault:CodeDaemon a vault:Service, owl:NamedIndividual ;
 vault:hostedOn a owl:ObjectProperty, owl:FunctionalProperty ;
     rdfs:label "hosted on" ; rdfs:domain vault:HostedService ; rdfs:range vault:Device ;
     vault:jsonField "hostedOn" ;
-    rdfs:comment "The device a service runs on. In caps v2 this is the provider's hostedOn object (@id plus deviceId)." .
+    rdfs:comment "The device a service runs on. In caps v3 this is the provider's hostedOn object (@id plus deviceId)." .
 
 vault:providesSkill a owl:ObjectProperty ;
-    rdfs:label "provides skill" ; rdfs:domain vault:Provider ; rdfs:range vault:Skill ;
+    rdfs:label "provides skill" ; rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ; rdfs:range vault:Skill ;
     vault:jsonField "providesSkill" ;
     rdfs:comment "A skill the provider advertises. Hosts advertise only skills they can serve." .
 
 vault:hasTool a owl:ObjectProperty ;
     rdfs:label "has tool" ; rdfs:domain vault:Skill ; rdfs:range vault:Tool ;
-    rdfs:comment "Tool exposed by a skill. Caps v2 does not repeat tools on the provider; clients derive them from the advertised skills." .
+    rdfs:comment "Tool exposed by a skill. Caps v3 does not repeat tools on the provider; clients derive them from the advertised skills." .
 
 vault:requiresService a owl:ObjectProperty ;
     rdfs:label "requires service" ; rdfs:range vault:Service ;
     vault:jsonField "requiresService" ;
-    rdfs:comment "Service whose state the ready flag follows. Used on skills and on providers. Caps v2 lists it on the provider (an LLM chat provider includes LlamaServer)." .
+    rdfs:comment "Service whose state the ready flag follows. Used on skills and on providers. Caps v3 lists it on the provider (an LLM chat provider includes LlamaServer)." .
 
 vault:transport a owl:ObjectProperty ;
-    rdfs:label "transport" ; rdfs:domain vault:Provider ; rdfs:range vault:Transport ;
+    rdfs:label "transport" ; rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ; rdfs:range vault:Transport ;
     vault:jsonField "transport" .
 
 vault:scope a owl:ObjectProperty ;
-    rdfs:label "scope" ; rdfs:domain vault:Provider ; rdfs:range vault:Scope ;
+    rdfs:label "scope" ; rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ; rdfs:range vault:Scope ;
     vault:jsonField "scope" .
 
 vault:accessMode a owl:ObjectProperty ;
-    rdfs:label "access mode" ; rdfs:domain vault:Provider ; rdfs:range vault:AccessMode ;
+    rdfs:label "access mode" ; rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ; rdfs:range vault:AccessMode ;
     vault:jsonField "accessMode" .
 
 # ---- Datatype properties ---------------------------------------------------
@@ -305,37 +285,37 @@ vault:deviceId a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:comment "Short stable host id (for example nitro5, towerx, s24, box, note4c). For a vault-events agent it is the device id, and the suffix of the Zenoh keys vault/presence/<id> and vault/caps/<id>." .
 
 vault:endpointUrl a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "endpoint URL" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:anyURI ;
+    rdfs:label "endpoint URL" ; rdfs:domain zorg:ChatProvider ; rdfs:range xsd:anyURI ;
     vault:jsonField "endpointUrl" ;
     rdfs:comment "Chat completions URL. Absent for a local index; the JSON then carries the literal local." .
 
 vault:ready a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "ready" ; rdfs:domain vault:Provider ; rdfs:range xsd:boolean ;
+    rdfs:label "ready" ; rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ; rdfs:range xsd:boolean ;
     vault:jsonField "ready" ; vault:liveValue true ;
     vault:liveSource "Probe of the services the provider requires (llama-server; vault index for the vault skill; code daemon for the code skill)." ;
     rdfs:comment "Live flag. Never a static true. Not stored on instances; present in a snapshot of the live state." .
 
 vault:nCtx a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "context window" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:positiveInteger ;
+    rdfs:label "context window" ; rdfs:domain zorg:ChatProvider ; rdfs:range xsd:positiveInteger ;
     vault:jsonField "nCtx" ; vault:liveValue true ;
     vault:liveSource "llama-server GET /props, or the endpoint and field this build actually uses (to be recorded)." ;
-    rdfs:comment "Context size in tokens, read live at serve time. Omit the key in caps v2 when it does not apply or could not be read." .
+    rdfs:comment "Context size in tokens, read live at serve time. Omit the key in caps v3 when it does not apply or could not be read." .
 
 vault:maxTokensSuggest a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "suggested max tokens" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:positiveInteger ;
+    rdfs:label "suggested max tokens" ; rdfs:domain zorg:ChatProvider ; rdfs:range xsd:positiveInteger ;
     vault:jsonField "maxTokensSuggest" ; vault:liveValue true ;
-    rdfs:comment "Conservative max_tokens suggestion for VaultHome, derived from nCtx by the recorded formula. Omit the key in caps v2 when it does not apply (no JSON null padding)." .
+    rdfs:comment "Conservative max_tokens suggestion for VaultHome, derived from nCtx by the recorded formula. Omit the key in caps v3 when it does not apply (no JSON null padding)." .
 
 vault:maxTokensFormula a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "max tokens formula" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:string ;
+    rdfs:label "max tokens formula" ; rdfs:domain zorg:ChatProvider ; rdfs:range xsd:string ;
     rdfs:comment "Free-text record of the formula behind maxTokensSuggest (for example n_ctx minus a reserved prompt budget). Ontology only: it has no JSON field." .
 
 vault:codeRoot a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "code root" ; rdfs:domain vault:Provider ; rdfs:range xsd:string ;
+    rdfs:label "code root" ; rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ; rdfs:range xsd:string ;
     vault:jsonField "codeRoot" ;
     rdfs:comment "Absolute directory the code skill is jailed to, for example /home/pawel/projects. Only for providers with the code skill; omit the key otherwise." .
 
-# rdfs:label and rdfs:comment on a Provider generate the caps v2 JSON keys label and comment.
+# rdfs:label and rdfs:comment on a Provider generate the caps v3 JSON keys label and comment.
 
 # =============================================================================
 # Slice 2: devices, models, Zenoh routers, the vault-events hub and agents
@@ -379,23 +359,23 @@ vault:EmbeddingModel a owl:Class ;
 [] a owl:AllDisjointClasses ; owl:members ( vault:ChatModel vault:EmbeddingModel ) .
 
 vault:servesModel a owl:ObjectProperty ;
-    rdfs:label "serves model" ; rdfs:domain vault:Provider ; rdfs:range vault:Model ;
+    rdfs:label "serves model" ; rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ; rdfs:range vault:Model ;
     owl:inverseOf vault:servedBy ;
     vault:jsonField "servesModel" ;
-    rdfs:comment "The model behind a provider. The model must run on the provider's device. Optional in caps v2." .
+    rdfs:comment "The model behind a provider. The model must run on the provider's device. Optional in caps v3." .
 
 vault:servedBy a owl:ObjectProperty ;
-    rdfs:label "served by" ; rdfs:domain vault:Model ; rdfs:range vault:Provider ;
+    rdfs:label "served by" ; rdfs:domain vault:Model ; rdfs:range [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ;
     owl:inverseOf vault:servesModel ;
     rdfs:comment "Provider that serves the model. A model can be installed without any provider advertising it." .
 
 vault:availableModel a owl:ObjectProperty ;
-    rdfs:label "available model" ; rdfs:domain vault:Provider ; rdfs:range vault:ChatModel ;
+    rdfs:label "available model" ; rdfs:domain [ a owl:Class ; owl:unionOf ( zorg:AskProvider zorg:SearchIndex ) ] ; rdfs:range vault:ChatModel ;
     vault:jsonField "availableModel" ;
-    rdfs:comment "A chat model on the provider's device that the host may serve (the LlamaSwitch allowlist). Not functional: a provider may list many. Optional in caps v2. Distinct from servesModel, which is the model loaded now. Omit the key when the allowlist is not advertised." .
+    rdfs:comment "A chat model on the provider's device that the host may serve (the LlamaSwitch allowlist). Not functional: a provider may list many. Optional in caps v3. Distinct from servesModel, which is the model loaded now. Omit the key when the allowlist is not advertised." .
 
 vault:launchCommand a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "launch command" ; rdfs:domain vault:LlmChatProvider ; rdfs:range xsd:string ;
+    rdfs:label "launch command" ; rdfs:domain zorg:ChatProvider ; rdfs:range xsd:string ;
     vault:jsonField "launchCommand" ;
     rdfs:comment "Path-free command line of the llama-server process behind the provider now, for display (for example llama-server -ngl 99 -c 16384 --parallel 1). The binary basename plus public flags only: no directories, model or config paths, --host, --port or secrets. A live value; omit the key when the process cannot be read. Consumers must not run it." .
 
@@ -575,7 +555,7 @@ vault:usesSharedEndpoints a owl:DatatypeProperty, owl:FunctionalProperty ;
 # vault:targetRelease in doorbell.ttl (workers.ttl only). What the process is
 # actually running is a live snapshot in caps, linked with vault:runsRelease.
 # WorkerRuntime stays a valid caps @type. It is a WorkerSnapshot, not a subclass
-# of Software. The caps document helper schemaVersion (const 2, context null) is
+# of Software. The caps document helper schemaVersion (const 3, context null) is
 # the format version of the whole document. It is not a predicate on a Snapshot
 # and it is not a software version.
 
@@ -635,8 +615,8 @@ vault:runsRelease a owl:ObjectProperty ;
     vault:liveSource "GrokCli: the first line of grok --version at startup and again when that binary's path, mtime or size changes. Unreadable output is omitted. The notes-only worker publishes the same node through doorbell-settings --json." ;
     rdfs:comment "A SoftwareRelease this worker was observed running. Repeat for each program (grok and vault-events are different releases). Omit the key when unknown. Do not send an empty array." .
 
-# ---- Worker runtime settings (caps v2, additive and optional) --------------
-# What a doorbell worker DOES run with, reported live in the caps v2 document on
+# ---- Worker runtime settings (caps v3, additive and optional) --------------
+# What a doorbell worker DOES run with, reported live in the caps v3 document on
 # vault/caps/<device>, next to the Provider nodes. The static registry (instances/workers.ttl,
 # vault:requiresSetting and vault:targetRelease in doorbell.ttl) says what it SHOULD run with.
 # One node per worker on that device, linked to the Worker IRI. Every field is optional except
@@ -650,7 +630,7 @@ vault:WorkerRuntime a owl:Class ;
     rdfs:subClassOf vault:WorkerSnapshot ;
     rdfs:label "Worker runtime" ;
     vault:jsonValue "WorkerRuntime" ;
-    rdfs:comment "Caps wire name kept so documents published before WorkerSnapshot stay valid. A WorkerRuntime is a WorkerSnapshot of one doorbell worker (see vault:Worker in doorbell.ttl). It is not a subclass of Software or SoftwareRelease. Published inside the caps v2 @graph of the device that hosts it. Compare vault:requiresSetting and vault:targetRelease in instances/workers.ttl with this node. The IRI is vid:worker-<workerId>-runtime." .
+    rdfs:comment "Caps wire name kept so documents published before WorkerSnapshot stay valid. A WorkerRuntime is a WorkerSnapshot of one doorbell worker (see vault:Worker in doorbell.ttl). It is not a subclass of Software or SoftwareRelease. Published inside the caps v3 @graph of the device that hosts it. Compare vault:requiresSetting and vault:targetRelease in instances/workers.ttl with this node. The IRI is vid:worker-<workerId>-runtime." .
 
 vault:reportsSetting a owl:AnnotationProperty ;
     rdfs:label "reports setting" ;
@@ -714,7 +694,7 @@ vault:trustedSenders a owl:DatatypeProperty, owl:FunctionalProperty ;
     vault:reportsSetting "VAULT_DOORBELL_GROK_TRUSTED_SENDERS" ;
     rdfs:comment "GrokCli only. Comma-separated actor ids (lower-case kebab, no spaces) that may use the approved turn budget, written like the config value. The empty string means no sender is trusted (read-only). A string rather than an array on purpose: an empty array would vanish in RDF and could not be told apart from an unknown value. Omit the key only when unknown." .
 
-# ---- Live Zenoh session (caps v2) ------------------------------------------
+# ---- Live Zenoh session (caps v3) ------------------------------------------
 # One node per device inside vault/caps/<device>, next to Provider and WorkerRuntime.
 # The session is the device's, shared by every worker, so it is not copied onto
 # WorkerRuntime. The static topology (vault:VaultEventsAgent, vault:ZenohRouter,
@@ -726,7 +706,7 @@ vault:trustedSenders a owl:DatatypeProperty, owl:FunctionalProperty ;
 vault:ZenohSession a owl:Class ;
     rdfs:label "Zenoh session" ;
     vault:jsonValue "ZenohSession" ;
-    rdfs:comment "Live Zenoh session of one device, published in the caps v2 @graph. IRI vid:<device>-zenoh. One node per device." .
+    rdfs:comment "Live Zenoh session of one device, published in the caps v3 @graph. IRI vid:<device>-zenoh. One node per device." .
 
 vault:zenohRole a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "Zenoh role" ; rdfs:domain vault:ZenohSession ; rdfs:range xsd:string ;
@@ -764,13 +744,13 @@ vault:linkedRouter a owl:DatatypeProperty ;
 #   https://strandsagents.com/docs/user-guide/sdk/agents/interventions/human-in-the-loop/
 #   https://strandsagents.com/docs/user-guide/harness/configure/sessions/
 #   https://strandsagents.com/docs/user-guide/sdk/agents/lifecycle-controls/
-# Design: the capability is a caps Provider (what it can do). The way a request reaches it is a
+# Design: the capability is a caps node (what it can do). The way a request reaches it is a
 # doorbell Worker with RunnerKind StrandsAgent (doorbell.ttl), linked by handledByWorker. The model
-# and its context are not repeated: usesChatProvider names the LlmChatProvider whose servesModel and
+# and its context are not repeated: zorg:usesChatProvider names the zorg:ChatProvider whose servesModel and
 # nCtx are the live values. Software versions are not on the provider: they are runsRelease on the
 # Worker's WorkerSnapshot, so the existing targetRelease check applies.
 # Publisher (Pawel, 2026-12-10 16:52 CET, via Coordek): vault-events publishes the agent's
-# CodingAgentProvider node and WorkerSnapshot on vault/caps/<device>, the one queryable on that
+# zorg:CodingAgent node and WorkerSnapshot on vault/caps/<device>, the one queryable on that
 # key. The agent binary hands its values to vault-events and declares no queryable of its own.
 # How the hand-off works is Koder's choice (see README "Coding agent capability").
 # Request key (same decision): agent jobs use the existing doorbell key vault/request/<to>.
@@ -783,7 +763,7 @@ vault:linkedRouter a owl:DatatypeProperty ;
 #
 # TODO (deferred, security): approvals, write scope and sandboxing for this project. Revisit
 # vault:ApprovalMode and vault:workspaceScoped when that work is done.
-# Everything here is additive to caps v2 (schemaVersion stays 2).
+# Since caps v3 the node type is zorg:CodingAgent (ontology/zorg.ttl).
 # =============================================================================
 
 # ---- Tool surface (controlled vocabulary) ----------------------------------
@@ -798,7 +778,7 @@ vault:AgentToolKindScheme a skos:ConceptScheme ;
 
 vault:hasSideEffects a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "has side effects" ; rdfs:domain vault:AgentToolKind ; rdfs:range xsd:boolean ;
-    rdfs:comment "True when a tool of this kind can change state outside the agent process (write files, run commands, push, call an arbitrary MCP tool). A CodingAgentProvider that offers such a kind must be ReadWrite (shape). MCP and Git are true because the kind does not say which calls the server or command allows." .
+    rdfs:comment "True when a tool of this kind can change state outside the agent process (write files, run commands, push, call an arbitrary MCP tool). A zorg:CodingAgent that offers such a kind must be ReadWrite (shape). MCP and Git are true because the kind does not say which calls the server or command allows." .
 
 vault:ToolFileRead a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
     skos:inScheme vault:AgentToolKindScheme ; skos:prefLabel "file read"@en ;
@@ -836,12 +816,12 @@ vault:ToolMcp a vault:AgentToolKind, skos:Concept, owl:NamedIndividual ;
     rdfs:comment "Tools from one or more connected MCP servers (stdio, streamable HTTP or SSE). Which servers and tools is not advertised here." .
 
 vault:providesToolKind a owl:ObjectProperty ;
-    rdfs:label "provides tool kind" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range vault:AgentToolKind ;
+    rdfs:label "provides tool kind" ; rdfs:domain zorg:CodingAgent ; rdfs:range vault:AgentToolKind ;
     vault:jsonField "providesToolKind" ;
     rdfs:comment "A kind of tool enabled in the agent process now. Repeat per kind; at least one. Reported from the effective tool configuration of the process, not from what the framework could offer." .
 
 vault:workspaceScoped a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "workspace scoped" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range xsd:boolean ;
+    rdfs:label "workspace scoped" ; rdfs:domain zorg:CodingAgent ; rdfs:range xsd:boolean ;
     vault:jsonField "workspaceScoped" ;
     rdfs:comment "True when the file and shell tools of this process are confined to one working directory, and cannot reach the rest of the host. False means unrestricted: the agent may write anywhere. Since 2026-12-10 (Pawel) the write location is unrestricted, so the value is false. The term is kept so the capability can be restricted later, with the deferred security work (write scope, sandboxing). A flag only: no path is advertised. Omit when the process does not enforce or report this. Absent is not false." .
 
@@ -861,40 +841,37 @@ vault:ApprovalModeScheme a skos:ConceptScheme ;
     rdfs:comment "The closed set of vault:ApprovalMode concepts. One value today, ApprovalNone. Deferred: more values are expected once the security work happens." .
 
 vault:approvalMode a owl:ObjectProperty, owl:FunctionalProperty ;
-    rdfs:label "approval mode" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range vault:ApprovalMode ;
+    rdfs:label "approval mode" ; rdfs:domain zorg:CodingAgent ; rdfs:range vault:ApprovalMode ;
     vault:jsonField "approvalMode" ;
     rdfs:comment "Exactly one. Today only vault:ApprovalNone (approvals are skipped for now; deferred). Reported from the effective interventions setting of the process." .
 
 # ---- Model, request path, sessions, limits ----------------------------------
 
-vault:usesChatProvider a owl:ObjectProperty, owl:FunctionalProperty ;
-    rdfs:label "uses chat provider" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range vault:LlmChatProvider ;
-    vault:jsonField "usesChatProvider" ;
-    rdfs:comment "The chat provider whose llama-server this agent calls for its model. The loaded model (servesModel), the allowlist (availableModel) and the context size (nCtx) are read from that provider; a CodingAgentProvider does not repeat them, so the two cannot disagree after a model switch. The target may be published in another caps document (by vault-events), so a document need not contain the node it names." .
+# usesChatProvider moved to ontology/zorg.ttl as zorg:usesChatProvider (caps v3).
 
 vault:handledByWorker a owl:ObjectProperty, owl:FunctionalProperty ;
-    rdfs:label "handled by worker" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range vault:Worker ;
+    rdfs:label "handled by worker" ; rdfs:domain zorg:CodingAgent ; rdfs:range vault:Worker ;
     vault:jsonField "handledByWorker" ;
     rdfs:comment "The doorbell Worker that takes requests for this agent, by IRI vid:worker-<workerId>. Its runnerKind is StrandsAgent. The Worker is not repeated in the caps document; its versions are the WorkerSnapshot published next to the provider (runsRelease)." .
 
 vault:resumableSessions a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "resumable sessions" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range xsd:boolean ;
+    rdfs:label "resumable sessions" ; rdfs:domain zorg:CodingAgent ; rdfs:range xsd:boolean ;
     vault:jsonField "resumableSessions" ;
     rdfs:comment "True when a run can be continued later by session id, including after a process restart (Strands sessions persist a conversation to disk and rehydrate it for the same id). Omit when the process does not report it." .
 
 vault:turnLimit a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "turn limit" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range xsd:positiveInteger ;
+    rdfs:label "turn limit" ; rdfs:domain zorg:CodingAgent ; rdfs:range xsd:positiveInteger ;
     vault:jsonField "turnLimit" ;
     rdfs:comment "Most agent-loop turns the process allows for one request (Strands InvokeLimits turns; no limit applies unless one is passed). The doorbell request field maxTurns may only lower it, as for GrokCli. Omit when the process sets no limit." .
 
 vault:activeSessions a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "active sessions" ; rdfs:domain vault:CodingAgentProvider ; rdfs:range xsd:nonNegativeInteger ;
+    rdfs:label "active sessions" ; rdfs:domain zorg:CodingAgent ; rdfs:range xsd:nonNegativeInteger ;
     vault:jsonField "activeSessions" ; vault:liveValue true ;
     vault:liveSource "The agent process: the number of sessions it holds in memory at query time (running). Zero is a real value." ;
     rdfs:comment "Live. Never stored on instances. Omit when the process does not count them." .
 
-# ---- Vault sync status (caps v2, additive and optional) ---------------------
-# How a device's vault sync is doing right now, published as a node in the caps v2
+# ---- Vault sync status (caps v3, additive and optional) ---------------------
+# How a device's vault sync is doing right now, published as a node in the caps v3
 # @graph on vault/caps/<device>. It is a vault:Snapshot (a live observation), so it
 # reuses snapshotOf, observedAt and publishedOn from slice 5. It adds no
 # new version string: the program doing the sync is an InstalledSoftware entry (see the
@@ -1102,7 +1079,7 @@ vault:tombstoneCount a owl:DatatypeProperty, owl:FunctionalProperty ;
     vault:liveSource "Stored minus live. In main.rs index --summary prints r.stamps.len() - live as tombstones. The hub keeps them indefinitely (vault:keepsTombstones)." ;
     rdfs:comment "How many deleted files the hub still remembers, so that a deletion reaches a device that was offline. Equals stored minus live." .
 
-# ---- Software inventory (caps v2, additive and optional) --------------------
+# ---- Software inventory (caps v3, additive and optional) --------------------
 # Which programs are installed on a device, which release of each, and whether each is running.
 # A program (vault:Software) and a release of it (vault:SoftwareRelease) are static, in
 # instances/software.ttl. "Running" is not a property of a release: the same release can run on

@@ -18,17 +18,18 @@ fun interface OntologyFileSource {
  */
 object CapsOntologyLoader {
     /**
-     * vault-ontology main at 9624f2a (PR #20: sync status and software inventory). software.ttl gives program and
+     * vault-ontology 8c65ae3 (PR #25: zorg:AskProvider model, caps v3; zorg.ttl carries the Ask provider classes). software.ttl gives program and
      * release labels (a release link reads "vault-searchd f10d3a4"); the two shapes files carry the group labels.
      */
     private val BUNDLED_TTL = listOf(
         "caps/core.ttl",
         "caps/doorbell.ttl",
+        "caps/zorg.ttl",
         "caps/software.ttl",
         "caps/sync-status.shacl.ttl",
         "caps/software-inventory.shacl.ttl",
     )
-    private const val BUNDLED_CONTEXT = "caps/caps-v2.context.jsonld"
+    private const val BUNDLED_CONTEXT = "caps/caps-v3.context.jsonld"
 
     internal fun resourceText(name: String): String? =
         CapsOntologyLoader::class.java.classLoader?.getResourceAsStream(name)?.use { it.readBytes().toString(Charsets.UTF_8) }

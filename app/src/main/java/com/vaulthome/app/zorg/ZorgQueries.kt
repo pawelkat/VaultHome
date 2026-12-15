@@ -68,7 +68,8 @@ object Z {
         LABEL, DRIFT_TARGET, DRIFT_SUBJECT, OBSERVED_VERSION, EXPECTED_VERSION, DETECTED_AT, DRIFT_STATE, COMMITS_BEHIND,
         RECOMMENDED_AGENT, RECOMMENDATION,
     )
-    val AXES = listOf(MEMBER, AGENT, COMPUTING, EMBEDDED)
+    /** Role and nature axes, plus the agent kinds (IntelligentAgent, ToolWorker), so subclasses such as zorg:AutonomousAgent count. */
+    val AXES = listOf(MEMBER, AGENT, COMPUTING, EMBEDDED, INTELLIGENT_AGENT, TOOL_WORKER)
 
     fun local(iri: String): String = iri.substringAfterLast('#').substringAfterLast('/')
 }

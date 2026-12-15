@@ -12,11 +12,11 @@ import java.time.ZoneId
 class CapsDocTest {
     @Test fun towerxProviderGroupsItsModelsAsChildren() {
         val doc = CapsFixtures.doc("towerx-live-20261201.json")
-        assertEquals("2", doc.schemaVersion)
+        assertEquals("3", doc.schemaVersion)
         assertEquals(1, doc.nodes.size)
         val provider = doc.nodes.single()
         assertEquals("TowerX chat proxy", provider.title)
-        assertEquals("LLM chat provider", provider.types.single().label)
+        assertEquals("Chat provider", provider.types.single().label)
         assertEquals(2, provider.children.size)
         assertEquals(listOf("Qwen3.5-9B Q5_K_M", "Ternary Bonsai 2.5 27B Q2_0"), provider.children.map { it.node.title })
         // The serving model is referenced twice: by the list and by the serves-model field.

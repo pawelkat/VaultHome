@@ -220,29 +220,32 @@ object CapsFromProbe {
         return true
     }
 
-    fun syntheticV2(device: String, baseUrl: String, nCtx: Int?, ready: Boolean): String {
-        val id = when (device) {
-            ProviderRouting.TOWERX_DEVICE -> ProviderRouting.TOWERX_PROVIDER_ID
-            ProviderRouting.NITRO_DEVICE -> ProviderRouting.NITRO_PROVIDER_ID
-            else -> "$device-qwen"
-        }
+    /**
+     * A caps v3 document for a chat proxy that answers `/health` / `/props` but advertised no caps. The node is the
+     * device's chat provider from the bundled ontology (`vid:agent-<workerId>`), else `agent-<device>-qwen`.
+     */
+    fun syntheticV3(device: String, baseUrl: String, nCtx: Int?, ready: Boolean): String {
+        val workerId = AskProviderGraph.staticChatWorkerIds(device).firstOrNull() ?: "$device-qwen"
+        val id = "${CapsTriples.BASE}id/agent-$workerId"
         val title = "$device chat proxy"
         val endpoint = "${AskSettings.normalizeBaseUrl(baseUrl)}/v1/chat/completions"
         val node = JSONObject()
             .put("@id", id)
-            .put("@type", "LlmChatProvider")
+            .put("@type", Provider.TYPE_CHAT)
             .put("label", title)
             .put("comment", "Synthesized from /health and /props (not an advertised caps document)")
             .put("providesSkill", JSONArray().put(Skills.VAULT))
-            .put("hostedOn", JSONObject().put("deviceId", device))
+            .put("hostedOn", JSONObject().put("@id", "${CapsTriples.BASE}id/$device").put("deviceId", device))
             .put("endpointUrl", endpoint)
             .put("transport", "ChatProxy")
             .put("scope", "Tailnet")
             .put("accessMode", "ReadOnly")
             .put("ready", ready)
         if (nCtx != null) node.put("nCtx", nCtx)
-        return JSONObject().put("schemaVersion", 2).put("@graph", JSONArray().put(node)).toString()
+        return JSONObject().put("@context", CONTEXT_V3).put("schemaVersion", ProviderManifest.SCHEMA).put("@graph", JSONArray().put(node)).toString()
     }
+
+    const val CONTEXT_V3 = "https://pawelkat.github.io/vault-ontology/context/caps-v3.jsonld"
 }
 
 fun List<Provider>.stamped(source: CapsSource, atMs: Long, stale: Boolean): List<Provider> =

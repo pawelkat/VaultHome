@@ -55,6 +55,6 @@ class ZorgOxigraphParityTest {
         assertEquals(kt.controlPaths, fromOx.controlPaths)
         assertEquals(kt.controllableBy, fromOx.controllableBy)
         assertEquals(kt.drift, fromOx.drift)
-        assertTrue(fromOx.agents.size == 6 && fromOx.controlPaths.size == 4 && fromOx.drift.isNotEmpty())
+        assertTrue(fromOx.agents.size == 8 && fromOx.controlPaths.size == 4 && fromOx.drift.isNotEmpty())
     }
 }

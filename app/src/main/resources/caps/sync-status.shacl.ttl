@@ -6,7 +6,7 @@
 @prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
 @prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
 
-# Slice 7 shapes: the vault sync status node in caps v2 (vault:AgentSyncStatus, vault:HubSyncStatus).
+# Slice 7 shapes: the vault sync status node in caps v3 (vault:AgentSyncStatus, vault:HubSyncStatus).
 #
 # Two jobs.
 # 1. Validation. Everything here works on one caps document alone. The topology cross-checks at the

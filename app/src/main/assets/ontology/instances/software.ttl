@@ -93,7 +93,7 @@ vid:release-vaulthome-ab3d30f a vault:SoftwareRelease ;
     vault:revision "ab3d30f" ;
     rdfs:comment "VaultHome commit ab3d30f (graph page fix). vault-events peers showed vaulthome 0.1.0+ab3d30f on the S24 on 2026-12-11. Not a target." .
 
-# Components a device can list in its software inventory (SoftwareInventory in caps v2).
+# Components a device can list in its software inventory (SoftwareInventory in caps v3).
 # Version sources, checked in VaultSearch main f10d3a4 and the vault (2026-12-12):
 #   vault-events: net::build_version() = <crate version>+<short sha> (presence), a build.rs embeds the sha.
 #   vault-searchd: Cargo workspace version 0.1.0. It has no build.rs, no --version flag and no version

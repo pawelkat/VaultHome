@@ -6,7 +6,7 @@
 # Static registry of the doorbell workers: what each worker IS and what it SHOULD run with.
 # It lists the workers that run today (towerx-qwen, towerx-grok, towerx-llama, nitro5-qwen, nitro5-grok;
 # s24-grok4 is the Vaultgram worker that passed its end-to-end test on 2026-12-07 at 17:09 CET).
-# What a worker DOES run with is reported live in caps v2 (vault:WorkerRuntime or
+# What a worker DOES run with is reported live in caps v3 (vault:WorkerRuntime or
 # vault:WorkerSnapshot on vault/caps/<device>); compare the two as described in README.md
 # ("Worker registry and runtime settings").
 # targetRelease is the SoftwareRelease the worker should be on. Live runsRelease is caps.
@@ -15,7 +15,7 @@
 # Not stored here (live): status (snapshot on vault/workers/<workerId>), loaded model,
 # runsRelease, health. No vault-events target is recorded.
 # Not stored here (never): secret values. Settings are names plus short plain expected values.
-# IRIs are worker-<workerId> so they do not collide with provider IRIs (vid:towerx-qwen).
+# IRIs are worker-<workerId>; the agent behind a worker is vid:agent-<workerId> (vid:agent-towerx-qwen, instances/zorg-agents.ttl).
 #
 # Every optional property below is present only where a vault note supports it; a missing property
 # means "not recorded", never "no". Sources:

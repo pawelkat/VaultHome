@@ -249,8 +249,8 @@ data class ZorgModel(
                     iri = iri,
                     label = p[Z.LABEL]?.firstOrNull() ?: Z.local(iri),
                     kind = when {
-                        Z.INTELLIGENT_AGENT in types -> AgentKind.Intelligent
-                        Z.TOOL_WORKER in types -> AgentKind.Tool
+                        types.any { Z.INTELLIGENT_AGENT in axisOf[it].orEmpty() } -> AgentKind.Intelligent
+                        types.any { Z.TOOL_WORKER in axisOf[it].orEmpty() } -> AgentKind.Tool
                         else -> AgentKind.Other
                     },
                     host = p[Z.HOSTED_ON]?.firstOrNull(),
