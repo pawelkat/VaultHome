@@ -1,0 +1,93 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Devices that appear in the vault-events topology or advertise providers.
+# Sources: app_settings/VaultEvents/endpoints.json (tailnetName), the Inventory / host notes (vaultNote),
+# AGENTS.md (device names). Vault notes have no IRIs yet, so they are linked by path.
+#
+# Zorg (slice 9, ontology/zorg.ttl): every device here is also typed by what it is (Server, Laptop, Phone,
+# CloudHost) and by what it does in Zorg (RouterHost, HubHost, WorkerHost, ZMonitorHost, ZorgClient,
+# ZorgBridge). "a vault:Device" stays asserted on every one: validation runs with inference none, and a
+# consumer that does not load zorg.ttl must still see a Device. Types are leaf classes; the superclasses
+# (ZorgHost, ZorgMember, Computer, MobileDevice, ComputingDevice) follow from zorg.ttl.
+# Role facts below are checked against the hosted services in instances/sync.ttl, instances/workers.ttl and
+# instances/zorg.ttl (shapes/zorg-topology.shapes.ttl, tests/test_zorg.py).
+# Decisions: Pawel, 2026-12-14 13:43 CET (TowerX is a Server, Latitude hosts Grok Build, the box is a
+# CloudHost, VaultHome on the S24 is the zMonitor).
+# Assimilation dates (Pawel, 2026-12-14 14:26 CET): every Assimilated member got its Zorg type on 2026-12-14, so
+# zorg:assimilatedOn is that date. The Latitude is a zorg:Candidate, which by shape has no assimilatedOn.
+# vid:towerx-power (the ESP32 that switches TowerX) got its IRI after its inventory note
+# Inventory/Hardware/TowerX power board.md was created (2026-12-14). It is not typed vault:InventoryItem: that
+# class requires exactly one SAREF device kind, and no kind exists for a classic ESP32-WROOM DevKit (the board
+# is not identified as one of the ESP32-32S 18650 units).
+vid:note4c a vault:Device, zorg:Phone, zorg:RouterHost, zorg:ZorgBridge ;
+    vault:deviceId "note4c" ; rdfs:label "note4c (SM-N910C)" ;
+    vault:tailnetName "n910c.tailf52603.ts.net" ;
+    vault:vaultNote "Inventory/Phones/note4c.md" ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date .
+
+vid:nitro5 a vault:Device, zorg:Laptop, zorg:RouterHost, zorg:ZorgClient, zorg:WorkerHost ;
+    vault:deviceId "nitro5" ; rdfs:label "Nitro 5" ;
+    vault:tailnetName "nitro5.tailf52603.ts.net" ;
+    vault:vaultNote "Notes/nitro5.md", "Inventory/Computer/Acer Nitro 5 AN517-52.md" ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date .
+
+vid:towerx a vault:Device, zorg:Server, zorg:ZorgClient, zorg:WorkerHost ;
+    vault:deviceId "towerx" ; rdfs:label "TowerX" ;
+    vault:tailnetName "towerx.tailf52603.ts.net" ;
+    vault:vaultNote "Inventory/Computer/TowerX.md" ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date ;
+    zorg:poweredVia vid:towerx-power-controller .
+
+# Latitude 5300: Grok Build host. Zorg Candidate (Pawel, 2026-12-14 14:26 CET): not assimilated yet (Inventory note: role development-hardware, tags grok-build). Its doorbell
+# worker is latitude-grok (instances/workers.ttl). The tailnet name is the one in
+# app_settings/VaultEvents/devices.json. It runs a vault-events agent as a client (devices.json note), but no
+# agent or router-link instance is modelled here: its connect list is not recorded.
+vid:latitude a vault:Device, zorg:Laptop, zorg:ZorgClient, zorg:WorkerHost ;
+    vault:deviceId "latitude" ; rdfs:label "Latitude 5300" ;
+    vault:tailnetName "pawelk-latitude-5300.tailf52603.ts.net" ;
+    vault:vaultNote "Inventory/Computer/Latitude 5300.md" ;
+    zorg:assimilationStatus zorg:Candidate .
+
+# VaultHome on this phone is the zMonitor (vid:s24-zmonitor in instances/zorg.ttl): its Devices view.
+vid:s24 a vault:Device, zorg:Phone, zorg:ZorgClient, zorg:WorkerHost, zorg:ZMonitorHost ;
+    vault:deviceId "s24" ; rdfs:label "S24 Ultra" ;
+    vault:tailnetName "pawels-s24-ultra.tailf52603.ts.net" ;
+    vault:canHostRouter true ;
+    vault:vaultNote "Inventory/Phones/S24 Ultra.md" ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date ;
+    zorg:hasCapability zorg:ZMonitoring .
+
+# The box embeds the hub (and its outbound-only router). It is not typed ZorgClient: the hub is the other end.
+vid:box a vault:Device, zorg:CloudHost, zorg:HubHost ;
+    vault:deviceId "box" ; rdfs:label "Grok Bot box" ;
+    vault:tailnetName "grokbot-user-155710816.tailf52603.ts.net" ;
+    vault:vaultNote "Notes/Grok Bot box.md" ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date .
+
+# TowerX power board: classic ESP32-WROOM DevKit + Songle 2-relay module, firmware towerx-power. It declares the
+# liveliness token devices/towerx-power; Zenoh MCP Device Bridge on note4c (vid:note4c-bridge) answers its queryables.
+# Sources: vault Inventory/Hardware/TowerX power board.md (created 2026-12-14), Notes/TowerX remote power - ESP32 WROOM
+# start.md, Notes/Zenoh MCP Device Bridge.md. Named device, so the IRI is unnumbered (like vid:towerx).
+vid:towerx-power a vault:Device, zorg:MicrocontrollerBoard, zorg:ZorgEdgeDevice ;
+    vault:deviceId "towerx-power" ; rdfs:label "TowerX power board" ;
+    vault:vaultNote "Inventory/Hardware/TowerX power board.md" ;
+    zorg:assimilationStatus zorg:Assimilated ;
+    zorg:assimilatedOn "2026-12-14"^^xsd:date ;
+    zorg:livelinessKey "devices/towerx-power" ;
+    zorg:bridgedBy vid:note4c-bridge .
+
+# The switching firmware on the board. Internal (zorg:PowerController is not advertised). Both directions are
+# asserted: validation runs with inference none, so the inverse is not derived.
+vid:towerx-power-controller a zorg:PowerController ;
+    rdfs:label "towerx-power relay control" ;
+    vault:hostedOn vid:towerx-power ;
+    zorg:controls vid:towerx .

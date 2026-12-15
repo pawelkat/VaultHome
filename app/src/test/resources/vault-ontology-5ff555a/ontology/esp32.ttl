@@ -1,0 +1,649 @@
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix saref:   <https://saref.etsi.org/core/> .
+@prefix vault:   <https://pawelkat.github.io/vault-ontology/ns#> .
+
+<https://pawelkat.github.io/vault-ontology/esp32>
+    a owl:Ontology ;
+    rdfs:label "ESP32 device kinds for vault"@en ;
+    rdfs:comment "Small ontology aligning vault:Device with SAREF and defining ESP32 chip families and common board kinds as flat vault: terms. Specific physical units live in instances/esp32-instances.ttl (one IRI per unit)."@en ;
+    owl:imports <https://saref.etsi.org/core/> ;
+    dcterms:created "2026-12-01"^^xsd:date ;
+    dcterms:creator "PawelKat" .
+
+# ---------------------------------------------------------------------------
+# Alignment with existing vault ontology
+# ---------------------------------------------------------------------------
+vault:Device
+    rdfs:subClassOf saref:Device ;
+    rdfs:comment "Vault devices (hosts and individual inventory units) are SAREF Devices."@en .
+
+# ---------------------------------------------------------------------------
+# ESP32 chip families (DeviceKind classes). Manufacturer and chip kind are
+# not asserted as facts on the class; chip family of a board kind, when
+# known, is an owl:hasValue restriction. Instance manufacturer/kind live
+# on the physical units.
+# ---------------------------------------------------------------------------
+vault:Esp32Chip
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "ESP32 chip family"@en ;
+    rdfs:comment "Abstract superclass for Espressif ESP32-series chips."@en .
+
+vault:Esp32Classic
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32 (classic Xtensa)"@en ;
+    rdfs:comment "Original dual-core Xtensa LX6 ESP32."@en .
+
+vault:Esp32S2
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32-S2"@en ;
+    rdfs:comment "Single-core Xtensa, Wi-Fi only, USB OTG."@en .
+
+vault:Esp32S3
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32-S3"@en ;
+    rdfs:comment "Dual-core Xtensa LX7 with vector instructions, Wi-Fi + BLE 5, optional PSRAM."@en .
+
+vault:Esp32C3
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32-C3"@en ;
+    rdfs:comment "Single-core RISC-V, Wi-Fi + BLE 5, low-cost."@en .
+
+vault:Esp32C6
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32-C6"@en ;
+    rdfs:comment "RISC-V, Wi-Fi 6, BLE, 802.15.4 (Thread/Zigbee)."@en .
+
+vault:Esp32H2
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32-H2"@en ;
+    rdfs:comment "RISC-V, BLE + 802.15.4, no Wi-Fi. For low-power Thread/Zigbee."@en .
+
+vault:Esp32P4
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32-P4"@en ;
+    rdfs:comment "High-performance dual-core RISC-V for displays/cameras, no wireless on-chip."@en .
+
+vault:Esp32C5
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32-C5"@en ;
+    rdfs:comment "RISC-V with dual-band Wi-Fi 6 (2.4 + 5 GHz) + 802.15.4."@en .
+
+# ---------------------------------------------------------------------------
+# Common board / module kinds (also DeviceKind)
+# These cover items already tracked in the vault inventory.
+# ---------------------------------------------------------------------------
+vault:HeltecLoRa32V3
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "Heltec WiFi LoRa 32 V3"@en ;
+    rdfs:comment "Heltec LoRa32 V3 board (ESP32-S3 + SX1262)."@en ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Esp32S3
+    ] .
+
+vault:CrowPanel
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "Elecrow CrowPanel"@en ;
+    rdfs:comment "Elecrow CrowPanel display boards (various sizes, basic and advance series)."@en .
+
+vault:CrowPanel579EPaper
+    a owl:Class ;
+    rdfs:subClassOf vault:CrowPanel ;
+    rdfs:label "CrowPanel 5.79\" E-Paper"@en ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Esp32S3
+    ] .
+
+vault:Esp32S3Supermini
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "ESP32-S3 Supermini"@en ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Esp32S3
+    ] .
+
+vault:Esp32Cyd28
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "ESP32-32E 2.8\" CYD"@en ;
+    rdfs:comment "Cheap Yellow Display style board with 2.8\" screen."@en ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Esp32Classic
+    ] .
+
+vault:Esp32S18650
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "ESP32-32S 18650"@en ;
+    rdfs:comment "Board with 18650 battery holder."@en ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Esp32Classic
+    ] .
+
+vault:Esp32P4C643Display
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "ESP32-P4-C6 4.3 inch Display"@en ;
+    rdfs:comment "P4 + C6 combo with 4.3\" display. The host chip is an ESP32-P4."@en ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Esp32P4
+    ] .
+
+# ===========================================================================
+# Firmware-compatibility properties (slice 4b)
+#
+# Purpose: facts that help write firmware for the boards Pawel owns. Additive:
+# no existing class or instance IRI is renamed or removed.
+#
+# Convention (OWL 2 punning): chip families and board kinds are owl:Class in
+# this file, and their facts are asserted directly on the class IRI, so a
+# query goes unit -> saref:hasDeviceKind -> board kind -> vault:<fact>, and
+# board kind -> owl:hasValue chip -> vault:<fact>. No reasoner is needed.
+# The two domain classes below are therefore supers of those class IRIs
+# (they are not types of physical units).
+#
+# Rule: a property is left out when the source does not state it. Every
+# asserted value has a "# source:" comment. Sources are the vault notes
+# (paths under Inventory/Hardware/ and Notes/), the Espressif datasheets
+# (https://www.espressif.com/sites/default/files/documentation/<chip>_datasheet_en.pdf),
+# the esp-rs/esp-hal README and esp-rtos Cargo.toml (MIT OR Apache-2.0, `main`
+# branch read 2026-12-07) and ESP-IDF tools/idf_py_actions/constants.py
+# (Apache-2.0, `master` read 2026-12-07).
+# ===========================================================================
+
+# ---- Domain classes and closed vocabularies --------------------------------
+
+vault:Esp32Board
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "ESP32 board kind"@en ;
+    rdfs:comment "Abstract superclass of the board and module kinds below (HeltecLoRa32V3, Esp32Cyd28, ...). Domain of the board-level firmware properties."@en .
+
+vault:CpuArchitecture
+    a owl:Class ;
+    rdfs:label "CPU architecture"@en ;
+    rdfs:comment "Closed vocabulary: Xtensa or RiscV. It decides the Rust toolchain: Xtensa needs the Espressif fork (espup), RISC-V uses stable/nightly with a tier-2 target. Source: The Rust on ESP Book, toolchain chapter (https://docs.espressif.com/projects/rust/book/getting-started/toolchain.html)."@en .
+
+vault:Xtensa a vault:CpuArchitecture, owl:NamedIndividual ; rdfs:label "Xtensa"@en .
+vault:RiscV  a vault:CpuArchitecture, owl:NamedIndividual ; rdfs:label "RISC-V"@en .
+
+vault:Radio
+    a owl:Class ;
+    rdfs:label "Radio"@en ;
+    rdfs:comment "Closed vocabulary of radios a chip or board offers. Wi-Fi is split by generation (802.11n and 802.11ax). Band detail is in the chip comment."@en .
+
+vault:Wifi4 a vault:Radio, owl:NamedIndividual ;
+    rdfs:label "Wi-Fi 4 (802.11b/g/n, 2.4 GHz)"@en .
+vault:Wifi6 a vault:Radio, owl:NamedIndividual ;
+    rdfs:label "Wi-Fi 6 (802.11ax)"@en ;
+    rdfs:comment "ESP32-C6 and ESP32-S31: 2.4 GHz. ESP32-C5: 2.4 and 5 GHz dual band. Source: Espressif datasheets."@en .
+vault:BluetoothLE a vault:Radio, owl:NamedIndividual ;
+    rdfs:label "Bluetooth LE"@en ;
+    rdfs:comment "Generation differs by chip (ESP32: v4.2, S3/C3/C5/C6/H2: 5, S31: 5.4). Source: Espressif datasheets."@en .
+vault:BluetoothClassic a vault:Radio, owl:NamedIndividual ;
+    rdfs:label "Bluetooth Classic (BR/EDR)"@en ;
+    rdfs:comment "Needed for A2DP/HFP. Only the classic ESP32 and the ESP32-S31 have it among the chips here."@en .
+vault:Ieee802154 a vault:Radio, owl:NamedIndividual ;
+    rdfs:label "IEEE 802.15.4 (Thread / Zigbee)"@en .
+vault:LoRa a vault:Radio, owl:NamedIndividual ;
+    rdfs:label "LoRa (sub-GHz)"@en ;
+    rdfs:comment "Board-level radio on an external transceiver chip. Chip and band: vault:loraChip, vault:loraFrequencyMHz."@en .
+
+vault:UsbInterface
+    a owl:Class ;
+    rdfs:label "USB interface"@en ;
+    rdfs:comment "Closed vocabulary: how the board's USB connector reaches the chip, which decides the flash and serial path."@en .
+
+vault:UsbNative a vault:UsbInterface, owl:NamedIndividual ;
+    rdfs:label "native USB (kind not specified)"@en ;
+    rdfs:comment "The connector goes straight to the chip's USB pins, no bridge chip. Use when a note says native USB but not whether it is USB-Serial-JTAG or OTG."@en .
+vault:UsbSerialJtag a vault:UsbInterface, owl:NamedIndividual ;
+    rdfs:label "native USB-Serial-JTAG"@en ;
+    rdfs:comment "Chip-internal USB Serial/JTAG controller (303a:1001). Flash with espflash or esptool on /dev/ttyACM*. Reset into download mode is by DTR/RTS handled by the controller."@en .
+vault:UsbBridgeCP2102 a vault:UsbInterface, owl:NamedIndividual ;
+    rdfs:label "CP2102 USB-UART bridge"@en ;
+    rdfs:comment "Silicon Labs bridge (10c4:ea60). Serial appears as /dev/ttyUSB*."@en .
+
+vault:PsramType
+    a owl:Class ;
+    rdfs:label "PSRAM type"@en ;
+    rdfs:comment "Closed vocabulary: quad (QSPI) or octal (OPI). Selecting the wrong one in firmware leaves zero free PSRAM."@en .
+vault:PsramQuad  a vault:PsramType, owl:NamedIndividual ; rdfs:label "quad SPI PSRAM"@en .
+vault:PsramOctal a vault:PsramType, owl:NamedIndividual ; rdfs:label "octal SPI PSRAM"@en .
+
+vault:Connector
+    a owl:Class ;
+    rdfs:label "Board connector"@en ;
+    rdfs:comment "A connector or header on a board kind. Described by its silkscreen name, a type string and an optional pinout note. Modelled as a blank node on the board kind."@en .
+
+# ---- Chip-level properties (domain vault:Esp32Chip) -------------------------
+
+vault:cpuArchitecture
+    a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "CPU architecture"@en ;
+    rdfs:domain vault:Esp32Chip ; rdfs:range vault:CpuArchitecture ;
+    rdfs:comment "Instruction set of the high-performance core(s)."@en .
+
+vault:cpuCores
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "CPU cores"@en ;
+    rdfs:domain vault:Esp32Chip ; rdfs:range xsd:integer ;
+    rdfs:comment "Number of high-performance cores in the usual variant. The low-power core (LP) is not counted. The classic ESP32 also ships in single-core variants (datasheet: 2 (or 1))."@en .
+
+vault:rustTarget
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "Rust target triple"@en ;
+    rdfs:domain vault:Esp32Chip ; rdfs:range xsd:string ;
+    rdfs:comment "Target triple for no_std esp-hal firmware (the esp-hal README table). The std/ESP-IDF target (for example riscv32imafc-esp-espidf) is a different triple and is not recorded here."@en .
+
+vault:espIdfTarget
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "ESP-IDF target"@en ;
+    rdfs:domain vault:Esp32Chip ; rdfs:range xsd:string ;
+    rdfs:comment "Argument to idf.py set-target / IDF_TARGET. On ESP-IDF master all listed chips are supported targets. A release may lag: VaultTune uses ESP-IDF 5.5.6."@en .
+
+vault:supportedByEspHal
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "supported by esp-hal"@en ;
+    rdfs:domain vault:Esp32Chip ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when the esp-hal README lists the chip. This is a presence flag, not a maturity grade: see vault:espHalMinChipRevision and the vault note VaultTune (esp-hal had only initial P4 support in 1.2.0)."@en .
+
+vault:supportedByEmbassy
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "supported by Embassy (esp-rtos)"@en ;
+    rdfs:domain vault:Esp32Chip ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when esp-rtos (the Embassy executor and time driver for esp-hal) has a feature for the chip. Same revision caveat as supportedByEspHal."@en .
+
+vault:espHalMinChipRevision
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "esp-hal minimum chip revision"@en ;
+    rdfs:domain vault:Esp32Chip ; rdfs:range xsd:string ;
+    rdfs:comment "Silicon revision below which esp-hal does not support the chip, as 'vMAJOR.MINOR'. Compare with vault:chipRevision on a unit. Present only where the esp-hal README states one."@en .
+
+# ---- Chip or board level (domain: either) -----------------------------------
+
+vault:hasRadio
+    a owl:ObjectProperty ;
+    rdfs:label "has radio"@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Esp32Chip vault:Esp32Board ) ] ;
+    rdfs:range vault:Radio ;
+    rdfs:comment "A radio the chip has on-die, or the board adds (LoRa, or Wi-Fi/BLE through a coprocessor). The radios of a unit are the union over its board kind, the board's coprocessor and the host chip."@en .
+
+vault:strappingPins
+    a owl:DatatypeProperty ;
+    rdfs:label "strapping pin (GPIO number)"@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Esp32Chip vault:Esp32Board ) ] ;
+    rdfs:range xsd:integer ;
+    rdfs:comment "GPIO number that is sampled at reset to select boot options. One triple per pin. Asserted on chips from the datasheet boot-configuration section, only where it was read."@en .
+
+vault:reservedPins
+    a owl:DatatypeProperty ;
+    rdfs:label "reserved pin (GPIO number)"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:integer ;
+    rdfs:comment "GPIO number already used by an on-board peripheral (display, touch, SD, codec, radio, buttons, USB). One triple per pin. The note that lists them is cited next to the value; a pin missing here is not thereby free."@en .
+
+vault:datasheetUrl
+    a owl:DatatypeProperty ;
+    rdfs:label "datasheet URL"@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Esp32Chip vault:Esp32Board vault:OptocouplerChip ) ] ;
+    rdfs:range xsd:anyURI ;
+    rdfs:comment "Vendor datasheet or, where none was recorded, the vendor product or wiki page that carries the specs. The repo is private and these are links only."@en .
+
+vault:firmwareNote
+    a owl:DatatypeProperty ;
+    rdfs:label "firmware note"@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Esp32Board vault:OptocouplerModule ) ] ; rdfs:range xsd:string ;
+    rdfs:comment "A short firmware pitfall or setting taken from a vault note. Not a substitute for the note."@en .
+
+# ---- Unit-level (domain vault:InventoryItem) --------------------------------
+
+vault:chipRevision
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "chip revision"@en ;
+    rdfs:domain vault:InventoryItem ; rdfs:range xsd:string ;
+    rdfs:comment "Silicon revision read from this physical unit, as 'vMAJOR.MINOR' (for example from espflash board-info). Asserted only where a note records a measurement. Compare with vault:espHalMinChipRevision."@en .
+
+# ---- Board-level properties (domain vault:Esp32Board) -----------------------
+
+vault:moduleName
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "module or SoC variant"@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Esp32Board vault:OptocouplerModule ) ] ; rdfs:range xsd:string ;
+    rdfs:comment "Module or SoC part name as the note states it (for example ESP32-S3-WROOM-1-N8R8, ESP32-S3FH4R2)."@en .
+
+vault:flashSizeMB
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "flash size (MB)"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:integer ;
+    rdfs:comment "Flash size in MB. Passed to the flasher, for example espflash --flash-size 8mb."@en .
+
+vault:psramSizeMB
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "PSRAM size (MB)"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:integer ;
+    rdfs:comment "PSRAM in MB. 0 only where a note states there is none; left out when unknown."@en .
+
+vault:psramType
+    a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "PSRAM type"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range vault:PsramType ;
+    rdfs:comment "Quad or octal. Present only when psramSizeMB is above 0 and the note names the mode."@en .
+
+vault:usbInterface
+    a owl:ObjectProperty ;
+    rdfs:label "USB interface"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range vault:UsbInterface ;
+    rdfs:comment "How a USB connector reaches the chip. More than one value is allowed for a board with several USB ports."@en .
+
+vault:flashMethod
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "flash method"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:string ;
+    rdfs:comment "How the board was flashed, as a short description with the tool and port. Only where a note records a flash that worked."@en .
+
+vault:displayController
+    a owl:DatatypeProperty ;
+    rdfs:label "display controller"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:string ;
+    rdfs:comment "Display or panel driver IC (ST7789, ST7701S, SSD1683, UC8279, ...). One value per controller; the CrowPanel e-paper has one value for its dual SSD1683 pair."@en .
+
+vault:displayResolution
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "display resolution"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:string ;
+    rdfs:comment "Pixels as 'WIDTHxHEIGHT', in the orientation the vault note gives. Not normalised: the e-paper notes list the long edge differently."@en .
+
+vault:touchController
+    a owl:DatatypeProperty ;
+    rdfs:label "touch controller"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:string ;
+    rdfs:comment "Touch controller IC (XPT2046, GT911)."@en .
+
+vault:loraChip
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "LoRa chip"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:string ;
+    rdfs:comment "LoRa transceiver IC (SX1262)."@en .
+
+vault:loraFrequencyMHz
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "LoRa frequency (MHz)"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:integer ;
+    rdfs:comment "Band the owned units are built for, in MHz (868, 915, ...). Region-specific hardware: a board of the same name may exist in another band."@en .
+
+vault:batteryCharger
+    a owl:DatatypeProperty ;
+    rdfs:label "battery charger"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:string ;
+    rdfs:comment "LiPo charge or power-path IC (TP4054, IP5306), where the note names it."@en .
+
+vault:coprocessor
+    a owl:ObjectProperty ;
+    rdfs:label "coprocessor chip"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range vault:Esp32Chip ;
+    rdfs:comment "A second ESP32-family chip on the board, for example the ESP32-C6 that gives the P4 its Wi-Fi over SDIO (ESP-Hosted). It has its own firmware."@en .
+
+vault:hasConnector
+    a owl:ObjectProperty ;
+    rdfs:label "has connector"@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Esp32Board vault:OptocouplerModule ) ] ; rdfs:range vault:Connector ;
+    rdfs:comment "A connector or header on the board kind. Use connectorName, connectorType and pinoutNote on the connector node."@en .
+
+vault:connectorName
+    a owl:DatatypeProperty ;
+    rdfs:label "connector name"@en ;
+    rdfs:domain vault:Connector ; rdfs:range xsd:string ;
+    rdfs:comment "Silkscreen name (CN3, JP1, BAT)."@en .
+
+vault:connectorType
+    a owl:DatatypeProperty ;
+    rdfs:label "connector type"@en ;
+    rdfs:domain vault:Connector ; rdfs:range xsd:string ;
+    rdfs:comment "Connector family and pin count as the note states it (SH1.0 4P, MX1.25 2P, 2x13 2.54 mm)."@en .
+
+vault:pinoutNote
+    a owl:DatatypeProperty ;
+    rdfs:label "pinout note"@en ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Esp32Board vault:Connector ) ] ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Pin order or the vault note that holds the full pinout. Pin order is as printed on the silkscreen unless the note says which end is pin 1."@en .
+
+vault:boardDefinition
+    a owl:DatatypeProperty ;
+    rdfs:label "board definition id"@en ;
+    rdfs:domain vault:Esp32Board ; rdfs:range xsd:string ;
+    rdfs:comment "Board id in a build system, as 'platformio:<id>' or 'arduino:<fqbn>' or 'idf-bsp:<name>'. Only where a note records one."@en .
+
+# ---- Existing board kinds become ESP32 boards -------------------------------
+
+vault:HeltecLoRa32V3        rdfs:subClassOf vault:Esp32Board .
+vault:CrowPanel579EPaper    rdfs:subClassOf vault:Esp32Board .
+vault:Esp32S3Supermini      rdfs:subClassOf vault:Esp32Board .
+vault:Esp32Cyd28            rdfs:subClassOf vault:Esp32Board .
+vault:Esp32S18650           rdfs:subClassOf vault:Esp32Board .
+vault:Esp32P4C643Display    rdfs:subClassOf vault:Esp32Board .
+
+# ---- New chip family: ESP32-S31 (wishlist, no unit owned) -------------------
+# source: vault note Inventory/Hardware/ESP32-S31.md (wishlist, qty 0) and the
+# ESP32-S31 datasheet. Added so the chip-level facts exist when a board is bought.
+vault:Esp32S31
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Chip ;
+    rdfs:label "ESP32-S31"@en ;
+    rdfs:comment "Dual-core RISC-V up to 320 MHz plus an LP core, Wi-Fi 6, Bluetooth 5.4 LE and Classic, 802.15.4. Wishlist only: no unit is owned."@en .
+
+# ---------------------------------------------------------------------------
+# Chip-level facts
+# source for cpuArchitecture/cpuCores/radios: Espressif datasheet of each chip
+# source for rustTarget/supportedByEspHal/espHalMinChipRevision: esp-hal README (main)
+# source for supportedByEmbassy: esp-rtos Cargo.toml features (main)
+# source for espIdfTarget: ESP-IDF tools/idf_py_actions/constants.py SUPPORTED_TARGETS (master)
+# ---------------------------------------------------------------------------
+
+vault:Esp32Classic
+    vault:cpuArchitecture vault:Xtensa ; vault:cpuCores 2 ;
+    vault:rustTarget "xtensa-esp32-none-elf" ; vault:espIdfTarget "esp32" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:espHalMinChipRevision "v3.0" ;
+    vault:hasRadio vault:Wifi4, vault:BluetoothClassic, vault:BluetoothLE ;
+    # source: ESP32 datasheet, boot configuration: strapping GPIO0, GPIO2, MTDI (GPIO12), MTDO (GPIO15), GPIO5
+    vault:strappingPins 0, 2, 5, 12, 15 ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf"^^xsd:anyURI .
+
+vault:Esp32S2
+    vault:cpuArchitecture vault:Xtensa ; vault:cpuCores 1 ;
+    vault:rustTarget "xtensa-esp32s2-none-elf" ; vault:espIdfTarget "esp32s2" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:hasRadio vault:Wifi4 ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32-s2_datasheet_en.pdf"^^xsd:anyURI .
+
+vault:Esp32S3
+    vault:cpuArchitecture vault:Xtensa ; vault:cpuCores 2 ;
+    vault:rustTarget "xtensa-esp32s3-none-elf" ; vault:espIdfTarget "esp32s3" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:hasRadio vault:Wifi4, vault:BluetoothLE ;
+    # source: ESP32-S3 datasheet, GPIO table: GPIO0, GPIO3, GPIO45, GPIO46 are strapping pins
+    vault:strappingPins 0, 3, 45, 46 ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf"^^xsd:anyURI .
+
+vault:Esp32C3
+    vault:cpuArchitecture vault:RiscV ; vault:cpuCores 1 ;
+    vault:rustTarget "riscv32imc-unknown-none-elf" ; vault:espIdfTarget "esp32c3" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:hasRadio vault:Wifi4, vault:BluetoothLE ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf"^^xsd:anyURI .
+
+vault:Esp32C5
+    vault:cpuArchitecture vault:RiscV ; vault:cpuCores 1 ;
+    vault:rustTarget "riscv32imac-unknown-none-elf" ; vault:espIdfTarget "esp32c5" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:hasRadio vault:Wifi6, vault:BluetoothLE, vault:Ieee802154 ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32-c5_datasheet_en.pdf"^^xsd:anyURI .
+
+vault:Esp32C6
+    vault:cpuArchitecture vault:RiscV ; vault:cpuCores 1 ;
+    vault:rustTarget "riscv32imac-unknown-none-elf" ; vault:espIdfTarget "esp32c6" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:hasRadio vault:Wifi6, vault:BluetoothLE, vault:Ieee802154 ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf"^^xsd:anyURI .
+
+vault:Esp32H2
+    vault:cpuArchitecture vault:RiscV ; vault:cpuCores 1 ;
+    vault:rustTarget "riscv32imac-unknown-none-elf" ; vault:espIdfTarget "esp32h2" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:hasRadio vault:BluetoothLE, vault:Ieee802154 ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32-h2_datasheet_en.pdf"^^xsd:anyURI .
+
+# ESP32-P4: no hasRadio (no on-chip wireless). The Guition board gets Wi-Fi from its ESP32-C6.
+vault:Esp32P4
+    vault:cpuArchitecture vault:RiscV ; vault:cpuCores 2 ;
+    vault:rustTarget "riscv32imafc-unknown-none-elf" ; vault:espIdfTarget "esp32p4" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:espHalMinChipRevision "v3.0" ;
+    # source: ESP32-P4 datasheet, GPIO table: GPIO34-GPIO38 are strapping pins
+    vault:strappingPins 34, 35, 36, 37, 38 ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32-p4_datasheet_en.pdf"^^xsd:anyURI .
+
+vault:Esp32S31
+    vault:cpuArchitecture vault:RiscV ; vault:cpuCores 2 ;
+    vault:rustTarget "riscv32imafc-unknown-none-elf" ; vault:espIdfTarget "esp32s31" ;
+    vault:supportedByEspHal true ; vault:supportedByEmbassy true ;
+    vault:hasRadio vault:Wifi6, vault:BluetoothLE, vault:BluetoothClassic, vault:Ieee802154 ;
+    vault:datasheetUrl "https://www.espressif.com/sites/default/files/documentation/esp32-s31_datasheet_en.pdf"^^xsd:anyURI .
+
+# ---------------------------------------------------------------------------
+# Board-level facts (only what the vault note states)
+# ---------------------------------------------------------------------------
+
+# ESP32-S3 Supermini. source: Inventory/Hardware/ESP32-S3 Supermini.md (Params, Firmware / IDE)
+vault:Esp32S3Supermini
+    vault:moduleName "ESP32-S3FH4R2" ;
+    vault:flashSizeMB 4 ;
+    vault:psramSizeMB 2 ; vault:psramType vault:PsramQuad ;
+    vault:usbInterface vault:UsbNative ;
+    vault:firmwareNote "Enable PSRAM in Quad mode, never Octal (R8 is Octal, this chip is R2). Check psramFound() and about 2 MB free PSRAM; zero free usually means Octal was selected. Flash size 4 MB. Bluetooth is BLE only (no Classic/A2DP)." .
+
+# ESP32-32E 2.8 CYD. source: Inventory/Hardware/ESP32-32E 2.8 CYD.md (Params, Pins already taken)
+vault:Esp32Cyd28
+    vault:moduleName "ESP32-WROOM-32E" ;
+    vault:flashSizeMB 4 ; vault:psramSizeMB 0 ;
+    vault:displayController "ST7789P3" ; vault:displayResolution "240x320" ;
+    vault:touchController "XPT2046" ;
+    vault:batteryCharger "TP4054" ;
+    # LCD 15, 2, 14, 13, 12, 21. Touch 25, 32, 33, 39, 36. SD 5, 23, 18, 19. Audio 4, 26.
+    vault:reservedPins 2, 4, 5, 12, 13, 14, 15, 18, 19, 21, 23, 25, 26, 32, 33, 36, 39 ;
+    vault:pinoutNote "See Inventory/Hardware/ESP32-32E 2.8 CYD.md, section 'Pins already taken'. IO26 is the 8-bit DAC to the speaker amp, IO4 enables the amp (low = on), IO25 is touch CLK." ;
+    vault:firmwareNote "Do not use the common I2S map BCLK=26 / LRC=25: IO26 is the DAC and IO25 is touch CLK. Suggested I2S to a PCM5102: BCK 27, LRCK 16, DIN 17 or 22. No PSRAM: a 240x320 RGB565 framebuffer is about 150 KB." ;
+    vault:hasConnector [ a vault:Connector ; vault:connectorName "speaker" ; vault:connectorType "1.25 mm speaker header (FM8002E amp, about 1.5 W / 8 ohm)" ] ;
+    vault:datasheetUrl "https://www.lcdwiki.com/2.8inch_ESP32-32E-7789"^^xsd:anyURI .
+
+# CrowPanel 5.79 E-Paper. source: Inventory/Hardware/CrowPanel 5.79 E-Paper.md (Params), Notes/VaultHomeDisp.md (Pins)
+vault:CrowPanel579EPaper
+    vault:moduleName "ESP32-S3-WROOM-1-N8R8" ;
+    vault:flashSizeMB 8 ;
+    vault:psramSizeMB 8 ; vault:psramType vault:PsramOctal ;
+    vault:displayController "SSD1683" ; vault:displayResolution "272x792" ;
+    # VaultHomeDisp pin table: EXIT 1, MENU 2, dial 4/5/6, EPD PWR 7, EPD MOSI/CLK 11/12, LED 41,
+    # EPD CS/DC/RST/BUSY 45/46/47/48, TF MOSI/MISO/CLK/CS/PWR 40/13/39/10/42
+    vault:reservedPins 1, 2, 4, 5, 6, 7, 10, 11, 12, 13, 39, 40, 41, 42, 45, 46, 47, 48 ;
+    vault:pinoutNote "Pin map as used by VaultHomeDisp (Notes/VaultHomeDisp.md, section Pins). Panel is two SSD1683 on one 4-wire SPI bus. Orientation in firmware: USB-C up, buttons left." ;
+    vault:firmwareNote "Enable PSRAM Octal (OPI) and flash 8 MB. espflash needs --flash-size 8mb. Embassy + esp-hal works (VaultHomeDisp, xtensa-esp32s3-none-elf). Image holds with power off; full refresh is seconds-class." ;
+    vault:hasConnector [ a vault:Connector ; vault:connectorName "BAT" ; vault:connectorType "SH1.0 2-pin" ; vault:pinoutNote "3.7 V LiPo" ] ,
+                       [ a vault:Connector ; vault:connectorName "UART0" ; vault:connectorType "UART0 header (pin order not recorded in the note)" ] ,
+                       [ a vault:Connector ; vault:connectorName "GPIO" ; vault:connectorType "2x10 GPIO header" ] ,
+                       [ a vault:Connector ; vault:connectorName "TF" ; vault:connectorType "microSD (TF) slot" ] ;
+    vault:datasheetUrl "https://wiki.elecrow.com/CrowPanel_ESP32_E-paper_5.79-inch_HMI_Display.html"^^xsd:anyURI .
+
+# Heltec WiFi LoRa 32 V3. source: Inventory/Hardware/Heltec LoRa32 V3.md (Params, from the Heltec V3 datasheet)
+vault:HeltecLoRa32V3
+    vault:moduleName "ESP32-S3FN8" ;
+    vault:flashSizeMB 8 ; vault:psramSizeMB 0 ;
+    vault:usbInterface vault:UsbBridgeCP2102 ;
+    vault:hasRadio vault:LoRa ;
+    vault:loraChip "SX1262" ; vault:loraFrequencyMHz 868 ;
+    vault:displayResolution "128x64" ;
+    vault:firmwareNote "Bluetooth is BLE 5 only (no Classic). No PSRAM. This is V3 (S3FN8, 8 MB flash), not V4 (S3R2, 2 MB PSRAM, 16 MB flash). LoRa antenna is IPEX (pigtail/SMA in the kit); the 2.4 GHz antenna is an on-board spring." ;
+    vault:hasConnector [ a vault:Connector ; vault:connectorName "LiPo" ; vault:connectorType "SH1.25-2" ; vault:pinoutNote "Battery charge and USB/battery switch on board" ] ;
+    vault:datasheetUrl "https://resource.heltec.cn/download/WiFi_LoRa_32_V3/HTIT-WB32LA_V3.2.pdf"^^xsd:anyURI .
+
+# ESP32-P4-C6 4.3 inch Display (Guition JC4880P443C_I_W).
+# source: Inventory/Hardware/ESP32-P4-C6 4.3 inch Display.md (Params, I2S, Caveats) and
+#         ESP32-P4-C6 4.3 inch Display pinout.md (specs, connector map, JP1)
+vault:Esp32P4C643Display
+    vault:moduleName "JC-ESP32P4-M3 (SoC ESP32P4NRW32)" ;
+    vault:flashSizeMB 16 ; vault:psramSizeMB 32 ;
+    vault:usbInterface vault:UsbSerialJtag ;
+    vault:coprocessor vault:Esp32C6 ;
+    # Wi-Fi 6, BLE 5.3 and 802.15.4 come from the C6 over SDIO (ESP-Hosted); no Classic BT.
+    vault:hasRadio vault:Wifi6, vault:BluetoothLE, vault:Ieee802154 ;
+    vault:displayController "ST7701S" ; vault:displayResolution "480x800" ;
+    vault:touchController "GT911" ;
+    vault:batteryCharger "IP5306" ;
+    # I2C 7/8 (touch + codec), ES8311 I2S 9/10/12/13/48 and amp enable 11, C6 SDIO 14-19, microSD 39-44, C6 reset 54
+    vault:reservedPins 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 39, 40, 41, 42, 43, 44, 48, 54 ;
+    # Board note: JP1 GPIO35 is the BOOT strap; GPIO34/35 are straps; datasheet straps are 34-38 (see Esp32P4).
+    vault:strappingPins 34, 35 ;
+    vault:pinoutNote "Full pinout in Inventory/Hardware/ESP32-P4-C6 4.3 inch Display pinout.md. Free for a second I2S: JP1 GPIO49-52 and GPIO29-33; avoid GPIO34/35 (straps), GPIO28 (shared with J5), JP1 pins 20-26 (C6 lines). I2C SDA 7 / SCL 8 is shared by touch and codec." ;
+    vault:firmwareNote "Pawel's unit is P4 chip revision v1.3, which esp-hal does not support (needs v3.0+); VaultTune uses Rust on ESP-IDF (esp-idf-svc, target riscv32imafc-esp-espidf, ESP-IDF 5.5.6, esp_hosted 2.12.9). DSI PLL: on rev < 3 the DEFAULT reference clock is XTAL and the HAL abort()s; VaultTune sets phy_clk_src to PLL_F20M (commit eb52bae). Main stack 16 KiB (64 KiB asserts at startup on this rev). The C6 runs ESP-Hosted slave 2.12.9, matching host 2.12.x. BLE 5.3 only: no A2DP." ;
+    vault:hasConnector
+        [ a vault:Connector ; vault:connectorName "CN3" ; vault:connectorType "SH1.0 4P I2C" ; vault:pinoutNote "GND, 3V3, SCL, SDA (silkscreen order; pin 1 end not verified)" ] ,
+        [ a vault:Connector ; vault:connectorName "J4" ; vault:connectorType "MX1.25 4P RS-485" ; vault:pinoutNote "5V, A, B, GND (silkscreen order; pin 1 end not verified)" ] ,
+        [ a vault:Connector ; vault:connectorName "J5" ; vault:connectorType "MX1.25 4P UART" ; vault:pinoutNote "5V, IO28, IO27, GND (Koder's reading of the photo; pin 1 end not verified)" ] ,
+        [ a vault:Connector ; vault:connectorName "CN2" ; vault:connectorType "MX1.25 4P UART0" ; vault:pinoutNote "5V, TX0, RX0, GND (silkscreen order; pin 1 end not verified)" ] ,
+        [ a vault:Connector ; vault:connectorName "CN1" ; vault:connectorType "MX1.25 2P speaker" ; vault:pinoutNote "polarity unreadable" ] ,
+        [ a vault:Connector ; vault:connectorName "CN4" ; vault:connectorType "MX1.25 2P LiPo battery" ; vault:pinoutNote "polarity unreadable" ] ,
+        [ a vault:Connector ; vault:connectorName "JP1" ; vault:connectorType "2x13 2.54 mm expansion header" ; vault:pinoutNote "odd pins left column, even pins right; table in the pinout note" ] ,
+        [ a vault:Connector ; vault:connectorName "FPC2" ; vault:connectorType "MIPI-CSI 2-lane FPC (camera)" ] ;
+    vault:datasheetUrl "https://www.displaysmodule.com/sale-53740484-jc4880p443c-i-w-esp32p4-c6-multifunctional-touch-development-platform-4-3-inch-high-definition-ips-d.html"^^xsd:anyURI .
+
+# ---- New board kind: XTEINK X4 Classic (qty 1 on hand) ----------------------
+# source: Inventory/Hardware/XTEINK X4 Classic.md, Notes/X4 firmware.md (measured 2026-11-01 on the unit),
+#         Notes/VaultHomeDisp X4.md (pin table, from CrossPoint/FreeInk source)
+vault:XteinkX4Classic
+    a owl:Class ;
+    rdfs:subClassOf vault:Esp32Board ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Esp32S3
+    ] ;
+    rdfs:label "XTEINK X4 Classic"@en ;
+    rdfs:comment "Pocket e-ink reader (also called X4 V2). ESP32-S3 measured on the unit in hand; the original X4 (non-Classic) is an ESP32-C3 without PSRAM and is a different kind."@en ;
+    vault:flashSizeMB 16 ;
+    vault:psramSizeMB 8 ; vault:psramType vault:PsramOctal ;
+    vault:usbInterface vault:UsbSerialJtag ;
+    vault:flashMethod "espflash flash --chip esp32s3 --flash-size 16mb --port /dev/ttyACM0 through the magnetic base (USB download unlocked on this unit)" ;
+    vault:displayController "UC8279" ; vault:displayResolution "480x800" ;
+    # display SPI 10-14, BUSY 18, rail 1; buttons 0/2/3/5/7/8/9; microSD 40/41/42 + power 6;
+    # I2C 38/39; charge status 21; USB D-/D+ 19/20. GPIO4 is an input with unknown role and is not listed.
+    vault:reservedPins 0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 18, 19, 20, 21, 38, 39, 40, 41, 42 ;
+    vault:pinoutNote "Measured pins and the MOSI-probe in Notes/X4 firmware.md; pin table in Notes/VaultHomeDisp X4.md. Panel has no MISO: the controller answers on MOSI (half-duplex). Native scan is landscape 800x480, used portrait 480x800. GPIO0 and GPIO3 are S3 strapping pins and are used as buttons." ;
+    vault:firmwareNote "Do not cargo run the CrowPanel runner: it hard-codes --flash-size 8mb; this board is 16 MB (DIO flash, octal PSRAM, memory_type dio_opi). Drive GPIO1 high at boot (panel rail). Panel controller varies per unit (SSD1677, UC8179, UC8279); this unit probed UC8279 (VER byte 2 = 0x68). Do not send the PLL command 0x30 on the Classic. The stock image was not backed up." ;
+    vault:boardDefinition "platformio:esp32-s3-devkitc1-n16r8" .

@@ -48,10 +48,19 @@ object ZorgOntologyAssets {
 
     fun pinned(open: (String) -> String): String = open("$DIR/PINNED").trim()
 
-    /** Vault paths ("Ontology/devices.ttl", "Ontology/ontology/zorg.ttl", ...) that may replace bundled [name]. */
+    /**
+     * Vault paths ("Ontology/devices.ttl", "Ontology/ontology/zorg.ttl", ...) that may replace bundled [name], most
+     * specific first. The repo path wins over the old flat name. `instances/zorg.ttl` never falls back to the flat
+     * `Ontology/zorg.ttl`: in the flat copy that name is the classes file `ontology/zorg.ttl`, because the two files
+     * share a basename. In the flat copy the member list is therefore the bundled one.
+     */
     fun vaultNames(name: String): List<String> {
         val base = name.substringAfterLast('/')
-        return if (name.startsWith("ontology/")) listOf("Ontology/$name") else listOf("Ontology/$name", "Ontology/$base")
+        return when {
+            name.startsWith("ontology/") -> listOf("Ontology/$name")
+            name == "instances/zorg.ttl" -> listOf("Ontology/$name")
+            else -> listOf("Ontology/$name", "Ontology/$base")
+        }
     }
 
     data class Overlay(val files: List<OntologySourceFile>, val replaced: List<String>, val skipped: List<String>)

@@ -30,6 +30,7 @@ class ZorgOntologyAssetsTest {
 
     @Test fun termFilesMapToOntologyFolder() {
         assertEquals(listOf("Ontology/ontology/zorg.ttl"), ZorgOntologyAssets.vaultNames("ontology/zorg.ttl"))
-        assertEquals(listOf("Ontology/instances/zorg.ttl", "Ontology/zorg.ttl"), ZorgOntologyAssets.vaultNames("instances/zorg.ttl"))
+        assertEquals(listOf("Ontology/instances/zorg.ttl"), ZorgOntologyAssets.vaultNames("instances/zorg.ttl"))
+        assertEquals(listOf("Ontology/instances/devices.ttl", "Ontology/devices.ttl"), ZorgOntologyAssets.vaultNames("instances/devices.ttl"))
     }
 }

@@ -1,0 +1,115 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Vault event sync topology. Sources:
+#  - app_settings/VaultEvents/endpoints.json (routers, dialable, tailnet names, s24 entry), read 2026-11-27
+#  - VaultHome SharedEndpoints.kt DEFAULT_ROUTERS and EventSyncSettings.kt DEFAULT_CONNECT_LIST (commit 9792272, PR #11, not merged)
+#  - VaultSearch crates/vault-events README (hub embeds a router; agent opens a client session)
+#  - box ~/.config/vault-events/config.env (device box, listen, connect, hub connect)
+#  - notes: Vault Event Sync Architecture, Grok Build - Zenoh client (Nitro), (TowerX), note4c
+# Naming: the JSON id of a router is the local name without "-router" (vid:note4c-router -> note4c).
+
+# ---- Routers ---------------------------------------------------------------
+
+vid:note4c-router a vault:ZenohRouter ;
+    rdfs:comment "Always-on Zenoh router on note4c (SM-N910C). MagicDNS is n910c, not note4." ;
+    vault:hostedOn vid:note4c ;
+    vault:locator "tcp/n910c.tailf52603.ts.net:7447" ;
+    vault:port "7447"^^xsd:positiveInteger ;
+    vault:listenLocator "tcp/0.0.0.0:7447" ;
+    vault:dialable true ;
+    vault:zenohVersion "1.10.2" ;
+    vault:zenohId "f1baa42f57ab88ff29d8eb5c90fb0819" .
+
+vid:nitro5-router a vault:ZenohRouter ;
+    rdfs:comment "Nitro WSL zenohd since 2026-11-24. Sleeps when the lid closes." ;
+    vault:hostedOn vid:nitro5 ;
+    vault:locator "tcp/nitro5.tailf52603.ts.net:7447" ;
+    vault:port "7447"^^xsd:positiveInteger ;
+    vault:listenLocator "tcp/0.0.0.0:7447" ;
+    vault:dialable true ;
+    vault:zenohVersion "1.10.2" .
+
+# The router embedded in the box hub. Outbound only: not a connect endpoint. Its Zenoh version is not recorded.
+vid:box-router a vault:ZenohRouter ;
+    rdfs:comment "Grok Bot box hub (stores events). Outbound-only: it dials routers listed here or in VAULT_EVENTS_HUB_CONNECT. Not a connect endpoint." ;
+    vault:hostedOn vid:box ;
+    vault:listenLocator "tcp/0.0.0.0:7447" ;
+    vault:dialable false .
+
+# ---- Hub -------------------------------------------------------------------
+
+vid:box-hub a vault:VaultEventsHub ;
+    rdfs:label "box hub" ;
+    vault:hostedOn vid:box ;
+    vault:embedsRouter vid:box-router ;
+    vault:keepsTombstones true ;
+    vault:versionClock vault:PerNoteLamport ;
+    vault:hasLink vid:box-hub-link-1 .
+
+# The box config still lists tcp/pawels-s24-ultra.tailf52603.ts.net:7447 as a second hub connect entry.
+# That is stale: the S24 can host a router (canHostRouter true) but is not running one. Not modelled. Proposed config change is recorded in the ontology note, not applied here.
+vid:box-hub-link-1 a vault:RouterLink ;
+    vault:linksTo vid:note4c-router ;
+    vault:rank "1"^^xsd:positiveInteger ;
+    vault:linkSource vault:SourceSettings .
+
+# ---- Agents (all client mode) ----------------------------------------------
+
+vid:box-agent a vault:VaultEventsAgent ;
+    rdfs:label "box agent" ;
+    vault:hostedOn vid:box ;
+    vault:linkMode vault:Client ;
+    vault:hasLink vid:box-agent-link-1 .
+
+vid:box-agent-link-1 a vault:RouterLink ;
+    vault:linksTo vid:box-router ;
+    vault:dialLocator "tcp/127.0.0.1:7447" ;
+    vault:rank "1"^^xsd:positiveInteger ;
+    vault:linkSource vault:SourceSettings .
+
+# Nitro5: client agent linking to its own router (Pawel, 2026-11-27). The router has been up since 2026-11-24.
+# No evidenced failover entry on the agent (the 2026-11-24 router task left a note4c-only agent connect list as a first pass).
+vid:nitro5-agent a vault:VaultEventsAgent ;
+    rdfs:label "nitro5 agent" ;
+    vault:hostedOn vid:nitro5 ;
+    vault:linkMode vault:Client ;
+    vault:hasLink vid:nitro5-agent-link-1 .
+
+vid:nitro5-agent-link-1 a vault:RouterLink ;
+    vault:linksTo vid:nitro5-router ;
+    vault:rank "1"^^xsd:positiveInteger ;
+    vault:linkSource vault:SourceSettings .
+
+vid:towerx-agent a vault:VaultEventsAgent ;
+    rdfs:label "towerx agent" ;
+    vault:hostedOn vid:towerx ;
+    vault:linkMode vault:Client ;
+    vault:hasLink vid:towerx-agent-link-1 .
+
+vid:towerx-agent-link-1 a vault:RouterLink ;
+    vault:linksTo vid:note4c-router ;
+    vault:rank "1"^^xsd:positiveInteger ;
+    vault:linkSource vault:SourceSettings .
+
+# S24 Ultra: VaultHome is a client, no listen ports (endpoints.json devices.s24). Its connect list is user-editable;
+# the app default is note4c then nitro5 (DEFAULT_CONNECT_LIST), and the shared vault list is appended after it.
+vid:s24-agent a vault:VaultEventsAgent ;
+    rdfs:label "VaultHome on S24 Ultra" ;
+    vault:hostedOn vid:s24 ;
+    vault:app "VaultHome" ;
+    vault:linkMode vault:Client ;
+    vault:usesSharedEndpoints true ;
+    vault:hasLink vid:s24-agent-link-1, vid:s24-agent-link-2 .
+
+vid:s24-agent-link-1 a vault:RouterLink ;
+    vault:linksTo vid:note4c-router ;
+    vault:rank "1"^^xsd:positiveInteger ;
+    vault:linkSource vault:SourceDefault .
+
+vid:s24-agent-link-2 a vault:RouterLink ;
+    vault:linksTo vid:nitro5-router ;
+    vault:rank "2"^^xsd:positiveInteger ;
+    vault:linkSource vault:SourceDefault .

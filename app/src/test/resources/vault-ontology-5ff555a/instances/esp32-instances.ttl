@@ -1,0 +1,162 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix saref: <https://saref.etsi.org/core/> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# ESP32 inventory units. One IRI per physical unit, numbered suffix by default
+# (`-1`, `-2`, …), including qty 1, so naming is consistent. A note whose qty
+# is N maps to N IRIs. All units share the Inventory/Hardware note for that
+# board; serial is omitted because none of these notes record one (the P4
+# note has a MAC, which is not used as a serial).
+# Source: Device knowledge graph.md (2026-09-12) + the per-item notes (qty
+# verified 2026-12-01). Each unit is a vault:Device and a vault:InventoryItem
+# (the latter is the SHACL target that requires a SAREF kind, so named hosts
+# in devices.ttl are not forced to have one).
+
+# ESP32-S3 Supermini — qty 5, Inventory/Hardware/ESP32-S3 Supermini.md
+# No manufacturer in the note.
+vid:esp32-s3-supermini-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-S3 Supermini 1" ;
+    vault:deviceId "esp32-s3-supermini-1" ;
+    saref:hasDeviceKind vault:Esp32S3Supermini ;
+    vault:vaultNote "Inventory/Hardware/ESP32-S3 Supermini.md" .
+
+vid:esp32-s3-supermini-2
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-S3 Supermini 2" ;
+    vault:deviceId "esp32-s3-supermini-2" ;
+    saref:hasDeviceKind vault:Esp32S3Supermini ;
+    vault:vaultNote "Inventory/Hardware/ESP32-S3 Supermini.md" .
+
+vid:esp32-s3-supermini-3
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-S3 Supermini 3" ;
+    vault:deviceId "esp32-s3-supermini-3" ;
+    saref:hasDeviceKind vault:Esp32S3Supermini ;
+    vault:vaultNote "Inventory/Hardware/ESP32-S3 Supermini.md" .
+
+vid:esp32-s3-supermini-4
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-S3 Supermini 4" ;
+    vault:deviceId "esp32-s3-supermini-4" ;
+    saref:hasDeviceKind vault:Esp32S3Supermini ;
+    vault:vaultNote "Inventory/Hardware/ESP32-S3 Supermini.md" .
+
+vid:esp32-s3-supermini-5
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-S3 Supermini 5" ;
+    vault:deviceId "esp32-s3-supermini-5" ;
+    saref:hasDeviceKind vault:Esp32S3Supermini ;
+    vault:vaultNote "Inventory/Hardware/ESP32-S3 Supermini.md" .
+
+# ESP32-32E 2.8 CYD — qty 1, Inventory/Hardware/ESP32-32E 2.8 CYD.md
+# No manufacturer in the note.
+vid:esp32-32e-cyd-28-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-32E 2.8 CYD 1" ;
+    vault:deviceId "esp32-32e-cyd-28-1" ;
+    saref:hasDeviceKind vault:Esp32Cyd28 ;
+    vault:vaultNote "Inventory/Hardware/ESP32-32E 2.8 CYD.md" .
+
+# CrowPanel 5.79 E-Paper — qty 1, Inventory/Hardware/CrowPanel 5.79 E-Paper.md
+vid:crowpanel-579-epaper-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "CrowPanel 5.79 E-Paper 1" ;
+    vault:deviceId "crowpanel-579-epaper-1" ;
+    saref:hasDeviceKind vault:CrowPanel579EPaper ;
+    saref:hasManufacturer "Elecrow" ;
+    # source: Inventory/Hardware/CrowPanel 5.79 E-Paper.md (frontmatter status: assigned; "Assigned: [[VaultHomeDisp]]") and
+    #         Inventory/Hardware/ESP32 inventory.md Log 2026-09-12 "VaultHomeDisp opened. CrowPanel assigned."
+    vault:usageStatus vault:UsageReserved ;
+    vault:reservedFor vid:project-vaulthomedisp ;
+    vault:statusSince "2026-09-12"^^xsd:date ;
+    # source: CrowPanel note Log 2026-09-12 "dual SSD1683 + Slint hi Pawel working"; Notes/VaultHomeDisp.md status: working
+    vault:conditionStatus vault:ConditionWorking ;
+    vault:statusNote "Assigned to VaultHomeDisp. Display and firmware confirmed working 2026-09-12." ;
+    vault:vaultNote "Inventory/Hardware/CrowPanel 5.79 E-Paper.md" .
+
+# ESP32-32S 18650 — qty 2, Inventory/Hardware/ESP32-32S 18650.md
+# Seller marks in the note (Zave, Snvi) are not used as manufacturer.
+vid:esp32-32s-18650-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-32S 18650 1" ;
+    vault:deviceId "esp32-32s-18650-1" ;
+    saref:hasDeviceKind vault:Esp32S18650 ;
+    vault:vaultNote "Inventory/Hardware/ESP32-32S 18650.md" .
+
+vid:esp32-32s-18650-2
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-32S 18650 2" ;
+    vault:deviceId "esp32-32s-18650-2" ;
+    saref:hasDeviceKind vault:Esp32S18650 ;
+    vault:vaultNote "Inventory/Hardware/ESP32-32S 18650.md" .
+
+# Heltec LoRa32 V3 — qty 2, Inventory/Hardware/Heltec LoRa32 V3.md
+vid:heltec-lora32-v3-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "Heltec LoRa32 V3 1" ;
+    vault:deviceId "heltec-lora32-v3-1" ;
+    saref:hasDeviceKind vault:HeltecLoRa32V3 ;
+    saref:hasManufacturer "Heltec" ;
+    # source: Inventory/Hardware/Heltec LoRa32 V3.md ("Assigned: [[Cellar monitoring]] (both boards; node vs gateway not locked)";
+    #         Log 2026-09-11 "both assigned to [[Cellar monitoring]]"); Notes/Cellar monitoring.md ("Assigned radio: both [[Heltec LoRa32 V3]]")
+    vault:usageStatus vault:UsageReserved ;
+    vault:reservedFor vid:project-cellar-monitoring ;
+    vault:statusSince "2026-09-11"^^xsd:date ;
+    vault:statusNote "Both boards assigned to Cellar monitoring. Node versus gateway role is not decided." ;
+    vault:vaultNote "Inventory/Hardware/Heltec LoRa32 V3.md" .
+
+vid:heltec-lora32-v3-2
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "Heltec LoRa32 V3 2" ;
+    vault:deviceId "heltec-lora32-v3-2" ;
+    saref:hasDeviceKind vault:HeltecLoRa32V3 ;
+    saref:hasManufacturer "Heltec" ;
+    # source: Inventory/Hardware/Heltec LoRa32 V3.md ("Assigned: [[Cellar monitoring]] (both boards; node vs gateway not locked)";
+    #         Log 2026-09-11 "both assigned to [[Cellar monitoring]]"); Notes/Cellar monitoring.md ("Assigned radio: both [[Heltec LoRa32 V3]]")
+    vault:usageStatus vault:UsageReserved ;
+    vault:reservedFor vid:project-cellar-monitoring ;
+    vault:statusSince "2026-09-11"^^xsd:date ;
+    vault:statusNote "Both boards assigned to Cellar monitoring. Node versus gateway role is not decided." ;
+    vault:vaultNote "Inventory/Hardware/Heltec LoRa32 V3.md" .
+
+# ESP32-P4-C6 4.3 inch Display — qty 1, Inventory/Hardware/ESP32-P4-C6 4.3 inch Display.md
+vid:esp32-p4-c6-43-display-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "ESP32-P4-C6 4.3 inch Display 1" ;
+    vault:deviceId "esp32-p4-c6-43-display-1" ;
+    saref:hasDeviceKind vault:Esp32P4C643Display ;
+    saref:hasManufacturer "Guition" ;
+    # source: the board note, bring-up 2026-10-21: P4 chip revision v1.3 (below the esp-hal minimum v3.0)
+    vault:chipRevision "v1.3" ;
+    # source: Inventory/Hardware/ESP32-P4-C6 4.3 inch Display.md ("Assigned: [[VaultTune]]"; Log 2026-09-10 "ordered. Filed.
+    #         Assigned to [[VaultTune]] with [[PCM5102]]"); Notes/VaultTune.md (board: ESP32-P4-C6 4.3 inch Display)
+    vault:usageStatus vault:UsageReserved ;
+    vault:reservedFor vid:project-vaulttune ;
+    vault:statusSince "2026-09-10"^^xsd:date ;
+    # source: same note, Status and Log 2026-10-21: bring-up on the Latitude 5300, "Display works", ES8311 tone logged
+    vault:conditionStatus vault:ConditionWorking ;
+    vault:statusNote "Assigned to VaultTune. Display and codec tone confirmed at bring-up 2026-10-21; PCM5102 not wired." ;
+    vault:vaultNote "Inventory/Hardware/ESP32-P4-C6 4.3 inch Display.md" .
+
+# XTEINK X4 Classic — qty 1, Inventory/Hardware/XTEINK X4 Classic.md
+# Received 2026-10-28, unboxed 2026-11-01. MCU and revision measured on the unit
+# (Notes/X4 firmware.md: ESP32-S3 revision v0.2). Brand from the note (shop xteink.com).
+# The XTEINK X3 (ESP32-C3, qty 0, given to Ania on 2026-10-08) is not an owned unit and has no IRI.
+vid:xteink-x4-classic-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "XTEINK X4 Classic 1" ;
+    vault:deviceId "xteink-x4-classic-1" ;
+    saref:hasDeviceKind vault:XteinkX4Classic ;
+    saref:hasManufacturer "XTEINK" ;
+    vault:chipRevision "v0.2" ;
+    # source: Notes/VaultHomeDisp X4.md (a #project note, status: in-progress): "Plan for running VaultHomeDisp on the XTEINK X4 Classic".
+    #         The inventory note has no Assigned line, and no date for the assignment is recorded, so no statusSince.
+    vault:usageStatus vault:UsageReserved ;
+    vault:reservedFor vid:project-vaulthomedisp-x4 ;
+    # source: Notes/VaultHomeDisp X4.md, "Current state (2026-11-01)", "What works on this unit" (feat/x4 f37a7f0 on the glass)
+    vault:conditionStatus vault:ConditionWorking ;
+    vault:statusNote "Planned as the VaultHomeDisp X4 markdown browser. Firmware feat/x4 f37a7f0 runs on it (2026-11-01)." ;
+    vault:vaultNote "Inventory/Hardware/XTEINK X4 Classic.md" .

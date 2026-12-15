@@ -1,0 +1,70 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Control paths (slice 10, ontology/zorg.ttl): which host can reach which Zorg entity, how, and with what authority.
+# Only facts a vault note records. A path is declared, not proven: a zorg:MaintenanceCheck says what an agent really
+# reached. Credentials are named, never stored. Every path has its controllableBy shortcut next to it (target -> host);
+# tests/test_zorg.py and shapes/zorg-topology.shapes.ttl check both directions.
+#
+# Agents inherit the access of their host. Which agents can administer what:
+#   SELECT ?agent ?x WHERE {
+#     ?agent a/rdfs:subClassOf* zorg:ZorgAgent ; vault:hostedOn ?h .
+#     ?p a zorg:ControlPath ; zorg:from ?h ; zorg:target ?x ; zorg:grants zorg:Administer .
+#   }
+# Not recorded, so not modelled: any SSH path from TowerX (its key pawel@towerx is not recorded as installed on note4c
+# or anywhere else), from the Nitro 5, from the box, or onto the Nitro 5 or the S24.
+
+# Latitude -> note4c. Source: Inventory/Phones/note4c.md, section SSH (2026-11-22): Termux OpenSSH, sshd on
+# 0.0.0.0:8022, Termux user u0_a165, login from the Latitude with ~/.ssh/id_ed25519 (public key only), checked over a USB
+# forward and over Tailscale 100.79.23.65; Termux:Boot starts sshd. Notes/Grok Bot - TowerX power.md uses the same login
+# to run "sh ~/towerx on|off|status" (the shell on note4c is also how the power script is reached without Zenoh).
+vid:control-latitude-note4c-ssh a zorg:ControlPath ;
+    rdfs:label "Latitude to note4c over SSH" ;
+    zorg:from vid:latitude ;
+    zorg:target vid:note4c ;
+    zorg:via zorg:SSH ;
+    zorg:grants zorg:Administer ;
+    zorg:credentialRef "~/.ssh/id_ed25519" ;
+    zorg:accessEndpoint "ssh://u0_a165@100.79.23.65:8022" .
+
+# S24 Ultra -> TowerX. Source: Inventory/Computer/TowerX.md (2026-11-23): ssh.service on port 22; ~/.ssh/authorized_keys
+# accepts the S24 Ultra Termux key ~/.ssh/id_ed25519_nitro (comment s24-ultra to nitro5,
+# SHA256:4WEQWQ5mk9tt2N6IKzl9Rvv2IXwImCwysOi0T03UH5U) for user pawel over Tailscale (tailnet name from devices.ttl).
+vid:control-s24-towerx-ssh a zorg:ControlPath ;
+    rdfs:label "S24 Ultra to TowerX over SSH" ;
+    zorg:from vid:s24 ;
+    zorg:target vid:towerx ;
+    zorg:via zorg:SSH ;
+    zorg:grants zorg:Administer ;
+    zorg:credentialRef "~/.ssh/id_ed25519_nitro" ;
+    zorg:accessEndpoint "ssh://pawel@towerx.tailf52603.ts.net:22" .
+
+# TowerX -> power board over USB serial. Source: Pawel, 2026-12-14: the power board will be connected by USB-C to
+# TowerX. Inventory/Hardware/TowerX power board.md records the board's CP2102 USB-serial chip (seen as /dev/ttyUSB0 on the
+# Latitude). Planned, not wired yet. Only usable while TowerX is up: it cannot switch itself on, which is why the Zenoh
+# path below exists.
+vid:control-towerx-towerx-power-usbserial a zorg:ControlPath ;
+    rdfs:label "TowerX to its power board over USB serial (planned)" ;
+    zorg:from vid:towerx ;
+    zorg:target vid:towerx-power ;
+    zorg:via zorg:USBSerial ;
+    zorg:grants zorg:Power .
+
+# Zenoh MCP device bridge on note4c -> power board. Source: Notes/Grok Bot - TowerX power.md and Notes/Zenoh MCP Device
+# Bridge.md: zenoh-mcp-device-bridge on note4c answers devices/towerx-power/{manifest,call/status,call/power_on,
+# call/power_off}; status answered as MCP tool towerx-power.status on http://100.79.23.65:8077/mcp (2026-11-22).
+# power_on and power_off were not called through the bridge in that check. Works while TowerX is off. from is the
+# bridge's host; any Zorg member that sees the bridge can call it.
+vid:control-note4c-towerx-power-zenohmcp a zorg:ControlPath ;
+    rdfs:label "note4c bridge to the TowerX power board over Zenoh MCP" ;
+    zorg:from vid:note4c ;
+    zorg:target vid:towerx-power ;
+    zorg:via zorg:ZenohMCP ;
+    zorg:grants zorg:Observe, zorg:Power ;
+    zorg:accessEndpoint "http://100.79.23.65:8077/mcp" .
+
+vid:towerx zorg:controllableBy vid:s24 .
+vid:note4c zorg:controllableBy vid:latitude .
+vid:towerx-power zorg:controllableBy vid:towerx, vid:note4c .

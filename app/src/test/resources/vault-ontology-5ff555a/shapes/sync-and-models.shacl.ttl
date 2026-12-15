@@ -1,0 +1,306 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# SHACL shapes, slice 2: hosted services, models, Zenoh routers, the vault-events hub and agents.
+# Validate together with provider-capabilities.shacl.ttl and the ontology as ont_graph (tests/validate.py).
+
+<https://pawelkat.github.io/vault-ontology/shapes/sync-and-models> a owl:Ontology ;
+    rdfs:comment "SHACL shapes for the vault ontology, slice 2." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "rdfs"  ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] .
+
+# ---- Every hosted service runs on exactly one device -----------------------
+
+vshape:HostedServiceShape a sh:NodeShape ;
+    sh:targetClass vault:HostedService ;
+    sh:property [
+        sh:path vault:hostedOn ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:class vault:Device ; sh:nodeKind sh:IRI ;
+        sh:message "A hosted service is hosted on exactly one Device." ;
+    ] .
+
+# ---- Models ----------------------------------------------------------------
+
+vshape:ModelShape a sh:NodeShape ;
+    sh:targetClass vault:Model ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "A model has exactly one label." ] ;
+    sh:property [ sh:path vault:modelFamily ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "A model has at most one family. Omit it when the family is not recorded (for example a live caps ChatModel node)." ] ;
+    sh:property [ sh:path vault:parameterSize ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9]+(\\.[0-9]+)?[MB]$" ;
+        sh:message "parameterSize is a label such as 4B or 270M." ] ;
+    sh:property [ sh:path vault:quantization ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "A model has at most one quantization." ] ;
+    sh:property [ sh:path vault:fileFormat ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:in ( "GGUF" "litertlm" ) ;
+        sh:message "fileFormat is GGUF or litertlm." ] ;
+    sh:property [ sh:path vault:fileName ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[^/]+$" ;
+        sh:message "fileName has no directory part." ] ;
+    sh:property [ sh:path vault:fileSizeBytes ; sh:maxCount 1 ; sh:datatype xsd:positiveInteger ;
+        sh:message "fileSizeBytes is one positive integer." ] ;
+    sh:property [ sh:path vault:huggingFaceRepo ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" ;
+        sh:message "huggingFaceRepo is owner/name." ] .
+
+vshape:ModelGgufShape a sh:NodeShape ;
+    sh:targetClass vault:Model ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-and-models> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A GGUF model file name ends in .gguf." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:fileFormat "GGUF" ; vault:fileName ?value .
+                FILTER (!STRENDS(LCASE(?value), ".gguf"))
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A GGUF file name contains its quantization label." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:fileFormat "GGUF" ; vault:fileName ?f ; vault:quantization ?value .
+                FILTER (!CONTAINS(LCASE(?f), LCASE(?value)))
+            }""" ;
+    ] .
+
+vshape:ChatModelShape a sh:NodeShape ;
+    sh:targetClass vault:ChatModel ;
+    sh:property [ sh:path vault:configuredContext ; sh:maxCount 1 ; sh:datatype xsd:positiveInteger ;
+        sh:message "configuredContext is one positive integer." ] ;
+    sh:property [ sh:path vault:embeddingDim ; sh:maxCount 0 ;
+        sh:message "A chat model has no embedding dimension." ] ;
+    sh:property [ sh:path vault:modelId ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:maxLength 64 ; sh:pattern "^[a-z0-9][a-z0-9._-]*$" ;
+        sh:message "modelId is one host allowlist id: lowercase letters, digits, dot, underscore, hyphen; at most 64 bytes." ] .
+
+# The model IRI is id/<deviceId>-<modelId>, so the id and the IRI cannot drift.
+vshape:ChatModelIdShape a sh:NodeShape ;
+    sh:targetClass vault:ChatModel ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-and-models> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A chat model's IRI must be id/<deviceId>-<modelId>." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:modelId ?value ; vault:hostedOn ?d .
+                ?d vault:deviceId ?dev .
+                FILTER (STR($this) != CONCAT("https://pawelkat.github.io/vault-ontology/id/", STR(?dev), "-", STR(?value)))
+            }""" ;
+    ] .
+
+vshape:EmbeddingModelShape a sh:NodeShape ;
+    sh:targetClass vault:EmbeddingModel ;
+    sh:property [ sh:path vault:embeddingDim ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:positiveInteger ;
+        sh:message "An embedding model has exactly one embedding dimension." ] ;
+    sh:property [ sh:path vault:configuredContext ; sh:maxCount 0 ;
+        sh:message "configuredContext applies to chat models only." ] .
+
+# A provider's model runs on the provider's device.
+vshape:ProviderModelHostShape a sh:NodeShape ;
+    sh:targetClass zorg:AskProvider, zorg:SearchIndex ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-and-models> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The model a provider serves must run on the provider's device." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:servesModel ?value ; vault:hostedOn ?d .
+                FILTER NOT EXISTS { ?value vault:hostedOn ?d }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "An available model must run on the provider's device." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:availableModel ?value ; vault:hostedOn ?d .
+                FILTER NOT EXISTS { ?value vault:hostedOn ?d }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The live servesModel must be one of the provider's availableModel values when the allowlist is advertised." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:servesModel ?value ; vault:availableModel ?any .
+                FILTER NOT EXISTS { $this vault:availableModel ?value }
+            }""" ;
+    ] .
+
+# ---- Zenoh routers ---------------------------------------------------------
+
+vshape:ZenohRouterShape a sh:NodeShape ;
+    sh:targetClass vault:ZenohRouter ;
+    sh:property [ sh:path vault:dialable ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "A router says whether it is dialable (true or false)." ] ;
+    sh:property [ sh:path vault:locator ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^(tcp|udp|tls|quic|ws)/([A-Za-z0-9.-]+|\\[[0-9a-fA-F:]+\\]):[0-9]{1,5}$" ;
+        sh:message "A locator looks like tcp/host:7447." ] ;
+    sh:property [ sh:path vault:listenLocator ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^(tcp|udp|tls|quic|ws)/([A-Za-z0-9.-]+|\\[[0-9a-fA-F:]+\\]):[0-9]{1,5}$" ;
+        sh:message "A listen locator looks like tcp/0.0.0.0:7447." ] ;
+    sh:property [ sh:path vault:port ; sh:maxCount 1 ; sh:datatype xsd:positiveInteger ; sh:maxInclusive 65535 ;
+        sh:message "port is one integer from 1 to 65535." ] ;
+    sh:property [ sh:path vault:zenohVersion ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9]+\\.[0-9]+\\.[0-9]+$" ;
+        sh:message "zenohVersion looks like 1.10.2." ] ;
+    sh:property [ sh:path vault:zenohId ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^[0-9a-f]{32}$" ;
+        sh:message "A Zenoh ID is 32 lower-case hex digits." ] .
+
+vshape:ZenohRouterRulesShape a sh:NodeShape ;
+    sh:targetClass vault:ZenohRouter ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-and-models> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A dialable router has a locator." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:dialable true .
+                FILTER NOT EXISTS { $this vault:locator ?l }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A router that is not dialable has no locator: it is not a connect endpoint." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:dialable false ; vault:locator ?value .
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The port must equal the port in the locator." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:port ?value ; vault:locator ?l .
+                FILTER (STR(?value) != REPLACE(?l, "^.*:([0-9]+)$", "$1"))
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The locator host must be the tailnet name of the router's device." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:locator ?value ; vault:hostedOn ?d .
+                ?d vault:tailnetName ?t .
+                FILTER (REPLACE(?value, "^[a-z]+/(.*):[0-9]+$", "$1") != ?t)
+            }""" ;
+    ] .
+
+# ---- Router links ----------------------------------------------------------
+
+vshape:RouterLinkShape a sh:NodeShape ;
+    sh:targetClass vault:RouterLink ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-and-models> ;
+    sh:property [ sh:path vault:linksTo ; sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:ZenohRouter ;
+        sh:message "A link points to exactly one Zenoh router." ] ;
+    sh:property [ sh:path vault:rank ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:positiveInteger ;
+        sh:message "A link has exactly one rank, 1 or more." ] ;
+    sh:property [ sh:path vault:linkSource ; sh:maxCount 1 ; sh:class vault:LinkSource ;
+        sh:message "A link has at most one source." ] ;
+    sh:property [ sh:path vault:dialLocator ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:pattern "^(tcp|udp|tls|quic|ws)/([A-Za-z0-9.-]+|\\[[0-9a-fA-F:]+\\]):[0-9]{1,5}$" ;
+        sh:message "A dial locator looks like tcp/127.0.0.1:7447." ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A link belongs to exactly one agent or hub." ;
+        sh:select """
+            SELECT $this WHERE {
+                { FILTER NOT EXISTS { ?o vault:hasLink $this } }
+                UNION
+                { ?o1 vault:hasLink $this . ?o2 vault:hasLink $this . FILTER (?o1 != ?o2) }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Two links of one owner must not share a rank." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                ?o vault:hasLink $this .
+                ?o vault:hasLink ?other .
+                $this vault:rank ?value .
+                ?other vault:rank ?value .
+                FILTER (?other != $this)
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A link to a router without a locator needs a dial locator." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:linksTo ?r .
+                FILTER NOT EXISTS { ?r vault:locator ?l }
+                FILTER NOT EXISTS { $this vault:dialLocator ?d }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A router that is not dialable is linked only from its own device." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:linksTo ?value .
+                ?value vault:dialable false ; vault:hostedOn ?rd .
+                ?o vault:hasLink $this ; vault:hostedOn ?od .
+                FILTER (?rd != ?od)
+            }""" ;
+    ] .
+
+# ---- Hub -------------------------------------------------------------------
+
+vshape:VaultEventsHubShape a sh:NodeShape ;
+    sh:targetClass vault:VaultEventsHub ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-and-models> ;
+    sh:property [ sh:path vault:embedsRouter ; sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:ZenohRouter ;
+        sh:message "A hub embeds exactly one Zenoh router." ] ;
+    sh:property [ sh:path vault:keepsTombstones ; sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "keepsTombstones is one boolean." ] ;
+    sh:property [ sh:path vault:versionClock ; sh:maxCount 1 ; sh:class vault:Clock ;
+        sh:message "A hub has at most one version clock." ] ;
+    sh:property [ sh:path vault:hasLink ; sh:class vault:RouterLink ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The router a hub embeds runs on the hub's device." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:embedsRouter ?value ; vault:hostedOn ?d .
+                FILTER NOT EXISTS { ?value vault:hostedOn ?d }
+            }""" ;
+    ] .
+
+# ---- Agents ----------------------------------------------------------------
+
+vshape:VaultEventsAgentShape a sh:NodeShape ;
+    sh:targetClass vault:VaultEventsAgent ;
+    sh:property [ sh:path vault:linkMode ; sh:minCount 1 ; sh:maxCount 1 ; sh:class vault:LinkMode ;
+        sh:in ( vault:Client vault:Peer vault:RouterMode ) ;
+        sh:message "An agent has exactly one link mode: client, peer or router." ] ;
+    sh:property [ sh:path vault:app ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "app is one string." ] ;
+    sh:property [ sh:path vault:usesSharedEndpoints ; sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "usesSharedEndpoints is one boolean." ] ;
+    sh:property [ sh:path vault:hasLink ; sh:class vault:RouterLink ] .
+
+# A client links to routers; it never embeds one. Only client mode is modelled so far.
+vshape:AgentClientLinksShape a sh:NodeShape ;
+    sh:targetClass vault:VaultEventsAgent ;
+    sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/sync-and-models> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A client agent has at least one router link." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:linkMode vault:Client .
+                FILTER NOT EXISTS { $this vault:hasLink ?l }
+            }""" ;
+    ] .

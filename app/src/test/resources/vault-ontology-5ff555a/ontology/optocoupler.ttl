@@ -1,0 +1,454 @@
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix saref:   <https://saref.etsi.org/core/> .
+@prefix vault:   <https://pawelkat.github.io/vault-ontology/ns#> .
+
+<https://pawelkat.github.io/vault-ontology/optocoupler>
+    a owl:Ontology ;
+    rdfs:label "Optocouplers and optocoupler modules for vault"@en ;
+    rdfs:comment "Terms for the optocoupler chips and the breakout modules in the vault inventory, covering the parameters that matter when a module is driven from an ESP32: the input LED side, the output side, the 3.3 V drive question, isolation and speed. Chip facts (from datasheets) and module facts (from vault notes) are asserted on the kind class IRIs, as in ontology/esp32.ttl. Physical units live in instances/optocoupler-instances.ttl, one IRI per unit."@en ;
+    owl:imports <https://saref.etsi.org/core/> ;
+    dcterms:created "2026-12-12"^^xsd:date ;
+    dcterms:creator "PawelKat" .
+
+# ===========================================================================
+# Convention (same as ontology/esp32.ttl, OWL 2 punning)
+#
+# A chip kind and a module kind are owl:Class. Their facts are asserted on the class IRI, so a
+# query goes unit -> saref:hasDeviceKind -> module kind -> vault:<fact>, and
+# module kind -> owl:hasValue chip kind -> vault:<chip fact>. No reasoner is needed.
+# The two domain classes below are supers of those class IRIs (not types of physical units).
+#
+# Reused terms (not redefined here): saref:hasDeviceKind, saref:hasManufacturer,
+# vault:InventoryItem, vault:orderId, vault:receivedOn, vault:vaultNote, vault:datasheetUrl, vault:hasConnector with
+# vault:Connector (connectorName, connectorType, pinoutNote), vault:moduleName,
+# vault:firmwareNote and vault:displayUnit. Quantity on hand is the number of unit IRIs of a
+# kind (one IRI per physical unit), not a property.
+#
+# Rule: a property is left out when its source does not state it. Every asserted value has a
+# "# source:" comment: a vault note path or a datasheet URL. A chip fact is a datasheet limit
+# of the IC. It is not a rating of the module board.
+# ===========================================================================
+
+# ---- Domain classes -----------------------------------------------------------
+
+vault:OptocouplerChip
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "Optocoupler chip kind"@en ;
+    rdfs:comment "An optocoupler IC part: an infrared LED optically coupled to a phototransistor (PC817, TLP281-4). Domain of the datasheet limits: LED forward voltage and current, CTR, collector-emitter limits, isolation voltage, switching speed."@en .
+
+vault:OptocouplerModule
+    a owl:Class ;
+    rdfs:subClassOf saref:DeviceKind ;
+    rdfs:label "Optocoupler module kind"@en ;
+    rdfs:comment "A breakout board with one or more optocouplers, input resistors and header pins, bought as a module. Domain of the board-level facts: channel count, input resistor, output stage, supply pin, headers, listing. The chip it carries is given with an owl:hasValue restriction on saref:hasDeviceKind, as for the ESP32 board kinds, and only when a vault note names the chip."@en .
+
+# ---- Closed vocabularies --------------------------------------------------------
+
+vault:LogicLevel
+    a owl:Class ;
+    rdfs:label "Logic level"@en ;
+    rdfs:comment "Closed vocabulary: the logic level that makes a pin act. Used for the input of a module (the level on INx that lights the LED) and for its output."@en .
+
+vault:ActiveHigh a vault:LogicLevel, owl:NamedIndividual ;
+    rdfs:label "active high"@en ;
+    rdfs:comment "The pin acts when it is driven high (input: the LED current flows from INx through the series resistor to the input ground)."@en .
+vault:ActiveLow a vault:LogicLevel, owl:NamedIndividual ;
+    rdfs:label "active low"@en ;
+    rdfs:comment "The pin acts when it is driven or pulled low."@en .
+
+vault:OptocouplerOutputType
+    a owl:Class ;
+    rdfs:label "Optocoupler module output type"@en ;
+    rdfs:comment "Closed vocabulary: what the module exposes on its output pins."@en .
+
+vault:OutputBarePhototransistor a vault:OptocouplerOutputType, owl:NamedIndividual ;
+    rdfs:label "bare phototransistor"@en ;
+    rdfs:comment "The collector and emitter of the optocoupler transistor go to the output header. The user supplies the pull-up and the load."@en .
+vault:OutputBufferedPullUp a vault:OptocouplerOutputType, owl:NamedIndividual ;
+    rdfs:label "buffered transistor with pull-up"@en ;
+    rdfs:comment "The module adds a transistor stage and a pull-up resistor to the output supply pin, so the output pin is a pulled-up logic level, not a bare transistor contact."@en .
+
+# ---- Module-level properties, input side ------------------------------------------
+
+vault:channelCount
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "channel count"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:integer ;
+    vault:displayUnit "channels" ;
+    rdfs:comment "Number of independent optocoupler channels on the module."@en .
+
+vault:chipMarking
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "chip marking"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:string ;
+    rdfs:comment "Text printed on the optocoupler IC, as a note read it from a photo. It can carry the CTR rank (TLP281-4 GB)."@en .
+
+vault:inputResistorOhms
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "input series resistor"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:integer ;
+    vault:displayUnit "ohms" ;
+    rdfs:comment "Resistor in series with each input LED, in ohms. With the chip's LED forward voltage it sets the LED current for a given drive voltage."@en .
+
+vault:hasIndicatorLed
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "has indicator LED"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when the module has an indicator LED in series with the input. It adds to the forward voltage and lowers the LED current at 3.3 V. False only where a note reads the schematic and finds none."@en .
+
+vault:inputActiveLevel
+    a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "input active level"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range vault:LogicLevel ;
+    rdfs:comment "The level on the input pin that lights the LED. ActiveHigh is the usual case for an ESP32 GPIO that sources the LED current."@en .
+
+vault:hasInputPulldown
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "has input pull-down"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:boolean ;
+    rdfs:comment "True when the module holds each input low with a resistor to the input ground. False when the schematic shows none: a floating ESP32 pin (during boot or reset) then leaves the LED state undefined, and an external pull-down is the user's job."@en .
+
+vault:drive3v3Confirmed
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "3.3 V drive confirmed"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:boolean ;
+    rdfs:comment "True only when a datasheet, a listing or a bench test confirms that the module switches reliably from a 3.3 V ESP32 GPIO. False means not confirmed (it may still work). Left out when nobody has looked."@en .
+
+vault:minLogicHighV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "minimum logic-high drive voltage"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Lowest input drive voltage the module is stated or measured to work with. A stated or measured value only, never a calculation."@en .
+
+vault:inputDriveExampleV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "input drive voltage in the listing example"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Logic voltage of the host in the seller's wiring example (for example a 5 V single-chip IO). An example, not a specified range."@en .
+
+vault:estimatedInputCurrentAt3v3MA
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "estimated LED current at 3.3 V"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:decimal ;
+    vault:displayUnit "mA" ;
+    rdfs:comment "LED current at a 3.3 V drive, estimated as (3.3 V minus the typical LED forward voltage) divided by the input resistor. An estimate recorded in a vault note, not a measurement. Compare it with the chip's CTR test current and maximum forward current."@en .
+
+# ---- Module-level properties, output side -----------------------------------------
+
+vault:outputType
+    a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "output type"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range vault:OptocouplerOutputType ;
+    rdfs:comment "Bare phototransistor or a buffered stage with a pull-up. Decides whether an ESP32 input can read OUTx directly."@en .
+
+vault:outputPullupOhms
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "output pull-up resistor"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:integer ;
+    vault:displayUnit "ohms" ;
+    rdfs:comment "Pull-up from the output supply pin to the output, in ohms. It also limits the switching speed of the module together with the load capacitance."@en .
+
+vault:outputSupplyPin
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "output supply pin"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:string ;
+    rdfs:comment "Silkscreen name of the pin that powers the output side (HVCC). The output is only a defined logic level while it is powered. An ESP32 input reading OUTx needs this rail at 3.3 V or the output level shifted."@en .
+
+vault:outputSupplyMinV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "output supply minimum"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Lowest allowed voltage on the output supply pin. Stated values only."@en .
+
+vault:outputSupplyMaxV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "output supply maximum"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Highest allowed voltage on the output supply pin. Stated values only. The chip's collector-emitter limit is not the module's limit."@en .
+
+vault:outputSupplyExampleV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "output supply voltage in the listing example"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Voltage on the output supply pin in the seller's wiring example. An example, not a specified range."@en .
+
+vault:outputActiveLevel
+    a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "output active level"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range vault:LogicLevel ;
+    rdfs:comment "The level the output pin takes while the input is active. ActiveLow means the output is inverted (it drops to the output ground when the LED is lit). Matters for what the output does at ESP32 boot, when the input is not driven. Left out where the source is unclear or conflicts."@en .
+
+# ---- Module-level properties, source ----------------------------------------------
+
+vault:listingUrl
+    a owl:DatatypeProperty ;
+    rdfs:label "listing URL"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:anyURI ;
+    rdfs:comment "Shop listing the module was bought from, where a note records it."@en .
+
+vault:seller
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "seller"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:string ;
+    rdfs:comment "Shop name from the listing. Not a manufacturer."@en .
+
+vault:listingVariant
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "listing variant"@en ;
+    rdfs:domain vault:OptocouplerModule ; rdfs:range xsd:string ;
+    rdfs:comment "Variant text chosen at the order, verbatim from the order email (for example 12V or 4 Way Optocoupler). The listing may not say what the variant means."@en .
+
+# ---- Unit-level properties --------------------------------------------------------
+# vault:orderId and vault:receivedOn are generic inventory properties and live in ontology/core.ttl.
+
+# ---- Chip-level properties (domain vault:OptocouplerChip) --------------------------
+
+vault:ledForwardCurrentMaxMA
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "LED maximum forward current"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:integer ;
+    vault:displayUnit "mA" ;
+    rdfs:comment "Absolute maximum continuous LED forward current IF."@en .
+
+vault:ledForwardVoltageTypV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "LED forward voltage, typical"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Typical LED forward voltage VF at the test current in ledForwardVoltageTestMA."@en .
+
+vault:ledForwardVoltageMaxV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "LED forward voltage, maximum"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Maximum LED forward voltage VF at the test current in ledForwardVoltageTestMA. The drive voltage minus this value is the worst-case voltage left across the input resistor."@en .
+
+vault:ledForwardVoltageTestMA
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "LED forward voltage test current"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:integer ;
+    vault:displayUnit "mA" ;
+    rdfs:comment "LED current at which the datasheet states the forward voltage. It differs between datasheets."@en .
+
+vault:ledReverseVoltageMaxV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "LED maximum reverse voltage"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Absolute maximum reverse voltage VR across the input LED."@en .
+
+vault:ctrMinPercent
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "CTR minimum"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:integer ;
+    vault:displayUnit "%" ;
+    rdfs:comment "Minimum current transfer ratio (collector current divided by LED current) at the test current in ctrTestCurrentMA. A rank letter on the chip can raise the minimum."@en .
+
+vault:ctrMaxPercent
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "CTR maximum"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:integer ;
+    vault:displayUnit "%" ;
+    rdfs:comment "Maximum current transfer ratio at the test current in ctrTestCurrentMA."@en .
+
+vault:ctrTestCurrentMA
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "CTR test current"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:integer ;
+    vault:displayUnit "mA" ;
+    rdfs:comment "LED forward current IF at which CTR is specified."@en .
+
+vault:collectorEmitterMaxV
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "collector-emitter maximum voltage"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:decimal ;
+    vault:displayUnit "V" ;
+    rdfs:comment "Absolute maximum collector-emitter voltage VCEO of the output transistor. A limit of the IC, not of the module."@en .
+
+vault:collectorCurrentMaxMA
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "collector maximum current"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:integer ;
+    vault:displayUnit "mA" ;
+    rdfs:comment "Absolute maximum collector current IC of the output transistor. A limit of the IC, not of the module."@en .
+
+vault:isolationVoltageVrms
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "isolation voltage"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:integer ;
+    vault:displayUnit "Vrms" ;
+    rdfs:comment "Input-to-output isolation voltage, AC for 1 minute, in Vrms. A property of the IC package, not a creepage rating of the module board."@en .
+
+vault:riseTimeTypUs
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "rise time, typical"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:decimal ;
+    vault:displayUnit "µs" ;
+    rdfs:comment "Typical output rise time tr under the datasheet's test circuit (a low load resistor). With the module's pull-up the real edges are slower."@en .
+
+vault:fallTimeTypUs
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "fall time, typical"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:decimal ;
+    vault:displayUnit "µs" ;
+    rdfs:comment "Typical output fall time tf under the datasheet's test circuit."@en .
+
+vault:cutoffFrequencyKHz
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "cut-off frequency"@en ;
+    rdfs:domain vault:OptocouplerChip ; rdfs:range xsd:decimal ;
+    vault:displayUnit "kHz" ;
+    rdfs:comment "Typical -3 dB frequency fc stated by the datasheet. Left out when the datasheet gives only switching times."@en .
+
+# ---- Widen three ESP32-board properties to modules ----------------------------------
+# hasConnector, firmwareNote and moduleName are declared in ontology/esp32.ttl with a domain
+# of vault:Esp32Board. Their domain there is now a union that includes vault:OptocouplerModule.
+
+# ===========================================================================
+# Chip kinds. Values come from the datasheets named in each comment.
+# ===========================================================================
+
+# source: Toshiba TLP281, TLP281-4 datasheet, https://www.toshiba-chip.com/pdf-dc/tlp281-4(tp,j,f).pdf
+#         (revision 2014-09-08, read 2026-12-12; the vault note Inventory/Hardware/TLP281-4 optocoupler modules.md
+#         quotes the same limits). 4-channel; collector pins 10, 12, 14, 16, emitter pins 9, 11, 13, 15.
+vault:Tlp281Chip4Ch
+    a owl:Class ;
+    rdfs:subClassOf vault:OptocouplerChip ;
+    rdfs:label "Toshiba TLP281-4 (4-channel phototransistor optocoupler)"@en ;
+    rdfs:comment "Four GaAs infrared LED and phototransistor channels in one 16-pin package. Limits below are from the Toshiba datasheet for the standard part; the chip on the vault's modules is marked TLP281-4 GB (rank GB: CTR 100-600 %)."@en ;
+    saref:hasManufacturer "Toshiba" ;
+    vault:ledForwardCurrentMaxMA 50 ;
+    # datasheet electrical table: VF 1.0 / 1.15 / 1.3 V (min / typ / max) at IF = 10 mA; min not modelled
+    vault:ledForwardVoltageTypV 1.15 ; vault:ledForwardVoltageMaxV 1.3 ; vault:ledForwardVoltageTestMA 10 ;
+    vault:ledReverseVoltageMaxV 5 ;
+    # datasheet CTR table: blank rank 50-600 %, rank GB 100-600 %, at IF = 5 mA, VCE = 5 V
+    vault:ctrMinPercent 50 ; vault:ctrMaxPercent 600 ; vault:ctrTestCurrentMA 5 ;
+    vault:collectorEmitterMaxV 80 ; vault:collectorCurrentMaxMA 50 ;
+    # datasheet: BVS 2500 Vrms (AC, 1 min, R.H. <= 60 %)
+    vault:isolationVoltageVrms 2500 ;
+    # datasheet switching table: tr 2 us, tf 3 us typ at VCC = 10 V, IC = 2 mA, RL = 100 ohm
+    vault:riseTimeTypUs 2 ; vault:fallTimeTypUs 3 ;
+    vault:datasheetUrl "https://www.toshiba-chip.com/pdf-dc/tlp281-4(tp,j,f).pdf"^^xsd:anyURI .
+
+# source: Sharp PC817 Series datasheet, https://media.digikey.com/pdf/Data%20Sheets/Sharp%20PDFs/PC817%20Series.pdf
+#         (read 2026-12-12). The vault notes name the chip only as "PC817"; the rank and the maker of the chips on
+#         the board are not recorded, so these are the original Sharp part's limits, not a measurement of the board.
+#         Datasheet revisions differ: this one gives VCEO 35 V, the 2015 Sharp device specification ED-14P018A
+#         (https://www.tme.com/Document/38ee04817cfe8119587d8790256f983f/PC817X2CSP9F.PDF) gives 80 V. The lower value is kept.
+vault:Pc817Chip
+    a owl:Class ;
+    rdfs:subClassOf vault:OptocouplerChip ;
+    rdfs:label "Sharp PC817 (1-channel phototransistor optocoupler)"@en ;
+    rdfs:comment "One infrared LED and phototransistor in a dual-in-line package. Limits below are from the Sharp datasheet for the original part; clones and the CTR rank letter are not recorded for the vault's modules."@en ;
+    saref:hasManufacturer "Sharp" ;
+    vault:ledForwardCurrentMaxMA 50 ;
+    # datasheet: VF 1.2 V typ, 1.4 V max at IF = 20 mA
+    vault:ledForwardVoltageTypV 1.2 ; vault:ledForwardVoltageMaxV 1.4 ; vault:ledForwardVoltageTestMA 20 ;
+    vault:ledReverseVoltageMaxV 6 ;
+    # datasheet: CTR 50-600 % at IF = 5 mA, VCE = 5 V (rank A-D narrows it)
+    vault:ctrMinPercent 50 ; vault:ctrMaxPercent 600 ; vault:ctrTestCurrentMA 5 ;
+    vault:collectorEmitterMaxV 35 ; vault:collectorCurrentMaxMA 50 ;
+    # datasheet: Viso 5000 Vrms (AC, 1 min, 40-60 % RH)
+    vault:isolationVoltageVrms 5000 ;
+    # datasheet: tr 4 us typ, tf 3 us typ at VCE = 2 V, IC = 2 mA, RL = 100 ohm; fc 80 kHz typ at VCE = 5 V, IC = 2 mA, RL = 100 ohm
+    vault:riseTimeTypUs 4 ; vault:fallTimeTypUs 3 ;
+    vault:cutoffFrequencyKHz 80 ;
+    vault:datasheetUrl "https://media.digikey.com/pdf/Data%20Sheets/Sharp%20PDFs/PC817%20Series.pdf"^^xsd:anyURI .
+
+# ===========================================================================
+# Module kinds. Values come from the vault notes named in each comment.
+# ===========================================================================
+
+# source: Inventory/Hardware/TLP281-4 optocoupler modules.md (TLP281-4 4-channel module, qty 5)
+# (listing verified from the order page on 2026-12-12: schematic, pinout and wiring images) and
+# Inventory/Hardware/ESP32 inventory.md (Optocouplers and modules).
+vault:Tlp281Module4Ch
+    a owl:Class ;
+    rdfs:subClassOf vault:OptocouplerModule ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Tlp281Chip4Ch
+    ] ;
+    rdfs:label "TLP281-4 4-channel optocoupler module"@en ;
+    rdfs:comment "HW-399 board with a TLP281-4 and an S8050 transistor with pull-up on each output. Bought as '1-10PCS TLP281-4 4-Channel Optocoupler Isolation Module High/Low Level Input'. Planned for the TowerX remote-power sets (Notes/TowerX remote power.md)."@en ;
+    vault:channelCount 4 ;
+    # note, Schematic: board silkscreen HW-399; chip marked TLP281-4 GB (Gallery photos)
+    vault:moduleName "HW-399" ;
+    vault:chipMarking "TLP281-4 GB" ;
+    # note, Schematic: input resistors R9-R12 220 ohm, one in series with each input LED
+    vault:inputResistorOhms 220 ;
+    # note, Schematic: no indicator LEDs, jumper or trigger selector appear
+    vault:hasIndicatorLed false ;
+    # note, Schematic: IN1..IN4 reach the LED through R9-R12 and the LED returns to LGND, so a high level lights it. The listing
+    # title says "High/Low Level Input", but no jumper or selector appears in the schematic.
+    vault:inputActiveLevel vault:ActiveHigh ;
+    # note, Schematic: the only input-side resistors are R9-R12 (series); no resistor to LGND appears
+    vault:hasInputPulldown false ;
+    # note, Still unknown: "3.3 V triggering - unknown, not stated; example is 5 V"
+    vault:drive3v3Confirmed false ;
+    # note, Wiring example: 5 V single-chip MCU IO on IN1
+    vault:inputDriveExampleV 5 ;
+    # note, ESP32 3.3 V -> TowerX power switch: (3.3 V - ~1.2 V) / 220 ohm = about 9.5 mA (estimate, not measured)
+    vault:estimatedInputCurrentAt3v3MA 9.5 ;
+    # note, Schematic: Q1-Q4 S8050 and pull-ups R1-R8 (5.1 kOhm) from HVCC; OUTx is the transistor collector side
+    vault:outputType vault:OutputBufferedPullUp ;
+    # R1-R8 are all 5.1 kOhm in the schematic: two per channel (one on the transistor base node, one on its
+    # collector, which is OUTx). The note lists them as "pull-ups R1-R8 from HVCC to the outputs".
+    vault:outputPullupOhms 5100 ;
+    # note, Schematic: output supply pin HVCC (the listing pinout image prints HUCC)
+    vault:outputSupplyPin "HVCC" ;
+    # note, Wiring example: 24 V on HVCC/HGND driving a relay. No allowed range is stated.
+    vault:outputSupplyExampleV 24 ;
+    # vault:outputActiveLevel is deliberately NOT asserted: the sources disagree, see the firmwareNote.
+    vault:hasConnector
+        [ a vault:Connector ; vault:connectorName "P1" ; vault:connectorType "6-pin input header" ;
+          vault:pinoutNote "Pins 1-6: GND (LGND), IN4, IN3, IN2, IN1, NC (note, Schematic)" ] ,
+        [ a vault:Connector ; vault:connectorName "P2" ; vault:connectorType "6-pin output header" ;
+          vault:pinoutNote "Pins 1-6: OUT1, OUT2, OUT3, OUT4, HVCC, HGND (note, Schematic)" ] ;
+    vault:firmwareNote "Output polarity UNRESOLVED. The note reads the schematic as inverted (OUTx held at HVCC by the pull-up and pulled to HGND while the input conducts). Ontek's own re-reading of the same schematic image (unverified): each opto collector (pins 10/12/14/16) drives the base of its S8050 and a 5.1 kOhm to HVCC, which would make OUTx high while the input is active and low while it is idle. Measure OUTx with the input low and high before wiring a channel to a power switch. The schematic shows no pull-down on IN1..IN4, so the LED state with a floating pin is not defined by the module. 3.3 V drive is not confirmed by the listing (its example uses a 5 V MCU). The estimated LED current at 3.3 V is about 9.5 mA, below the 50 mA maximum." ;
+    vault:listingUrl "https://www.aliexpress.com/item/1005010210770927.html"^^xsd:anyURI ;
+    vault:seller "SZHJW Technology Store" ;
+    vault:listingVariant "5PCS" .
+
+# source: Inventory/Hardware/PC817 4-channel optocoupler module.md (PC817 4-channel module, qty 1).
+# The note records only the order email title and variant: no resistor value, schematic or pinout.
+vault:Pc817Module4Ch
+    a owl:Class ;
+    rdfs:subClassOf vault:OptocouplerModule ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty saref:hasDeviceKind ;
+        owl:hasValue vault:Pc817Chip
+    ] ;
+    rdfs:label "PC817 4-channel optocoupler module"@en ;
+    rdfs:comment "Bought as 'PC817 3.3V-30V 2 Way 4 8 Channel Optocoupler' (title truncated in the order email), variant '4 Way Optocoupler'. The 3.3 V-30 V range is in the listing title only: it is not confirmed and is not asserted as a value (see drive3v3Confirmed, minLogicHighV, outputSupplyMinV)."@en ;
+    # note, This order: variant "4 Way Optocoupler" (4 channels, module board)
+    vault:channelCount 4 ;
+    vault:listingVariant "4 Way Optocoupler" ;
+    # the note records no schematic and no listing page, so the 3.3 V drive is not confirmed
+    vault:drive3v3Confirmed false .
+
+# source: Inventory/Hardware/1-channel 12V optocoupler modules.md (1-channel 12V module, qty 4).
+# The note records only the order email title and variant. It does not name the chip: no
+# owl:hasValue chip restriction here.
+vault:OptoModule1Ch12V
+    a owl:Class ;
+    rdfs:subClassOf vault:OptocouplerModule ;
+    rdfs:label "1-channel 12V optocoupler isolation module"@en ;
+    rdfs:comment "Bought as '1 Channel Way Optocoupler Isolation ...' (title truncated in the order email), variant '12V'. The chip, resistor values and what 12V means are not recorded in the vault."@en ;
+    # note, This order: "1-channel optocoupler isolation module", variant 12V x4
+    vault:channelCount 1 ;
+    vault:listingVariant "12V" ;
+    vault:drive3v3Confirmed false .

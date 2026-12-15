@@ -1,0 +1,20 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix zorg:  <https://pawelkat.github.io/vault-ontology/zorg#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Search indexes (zorg:SearchIndex, caps v3): hosted services that are not agents. Formerly in
+# instances/example-providers.ttl, whose chat providers moved to instances/zorg-agents.ttl.
+# Devices are in devices.ttl and models in models.ttl. Static facts only.
+
+# S24 Ultra: on-device EmbeddingGemma index (VaultHome).
+vid:s24-gemma a zorg:SearchIndex ;
+    rdfs:label "Local EmbeddingGemma index" ;
+    rdfs:comment "On-device embedding search only." ;
+    vault:hostedOn vid:s24 ;
+    vault:servesModel vid:s24-embeddinggemma-2-270m ;
+    vault:providesSkill vault:SearchSkill ;
+    vault:transport vault:LocalIndex ;
+    vault:scope vault:Local ;
+    vault:accessMode vault:ReadOnly .

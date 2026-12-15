@@ -1,0 +1,108 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix saref: <https://saref.etsi.org/core/> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Optocoupler module units. One IRI per physical unit, numbered suffix (-1, -2, ...), including qty 1,
+# as in esp32-instances.ttl. Source: the per-item notes under Inventory/Hardware/ (all written
+# 2026-12-12) and Inventory/Hardware/ESP32 inventory.md, section "Optocouplers and modules".
+# Module facts (resistors, pins, polarity, ...) are on the kind classes in ontology/optocoupler.ttl.
+# No manufacturer is asserted: the notes name a seller (SZHJW Technology Store) but no brand.
+# Order id and delivery date are the ones in each note (Gmail order and Swiss Post emails).
+
+# TLP281-4 4-channel module - qty 5, order 3078491353507197 (CHF 5.38), parcel LW248842725CH
+# note: Inventory/Hardware/TLP281-4 optocoupler modules.md, "Delivered 2026-12-01"
+vid:tlp281-4-module-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "TLP281-4 4-channel optocoupler module 1" ;
+    vault:deviceId "tlp281-4-module-1" ;
+    saref:hasDeviceKind vault:Tlp281Module4Ch ;
+    vault:orderId "3078491353507197" ;
+    vault:receivedOn "2026-12-01"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/TLP281-4 optocoupler modules.md" .
+
+vid:tlp281-4-module-2
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "TLP281-4 4-channel optocoupler module 2" ;
+    vault:deviceId "tlp281-4-module-2" ;
+    saref:hasDeviceKind vault:Tlp281Module4Ch ;
+    vault:orderId "3078491353507197" ;
+    vault:receivedOn "2026-12-01"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/TLP281-4 optocoupler modules.md" .
+
+vid:tlp281-4-module-3
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "TLP281-4 4-channel optocoupler module 3" ;
+    vault:deviceId "tlp281-4-module-3" ;
+    saref:hasDeviceKind vault:Tlp281Module4Ch ;
+    vault:orderId "3078491353507197" ;
+    vault:receivedOn "2026-12-01"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/TLP281-4 optocoupler modules.md" .
+
+vid:tlp281-4-module-4
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "TLP281-4 4-channel optocoupler module 4" ;
+    vault:deviceId "tlp281-4-module-4" ;
+    saref:hasDeviceKind vault:Tlp281Module4Ch ;
+    vault:orderId "3078491353507197" ;
+    vault:receivedOn "2026-12-01"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/TLP281-4 optocoupler modules.md" .
+
+vid:tlp281-4-module-5
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "TLP281-4 4-channel optocoupler module 5" ;
+    vault:deviceId "tlp281-4-module-5" ;
+    saref:hasDeviceKind vault:Tlp281Module4Ch ;
+    vault:orderId "3078491353507197" ;
+    vault:receivedOn "2026-12-01"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/TLP281-4 optocoupler modules.md" .
+
+# PC817 4-channel module - qty 1, order 3077925549277197 (CHF 4.95), parcel LW248842725CH
+# note: Inventory/Hardware/PC817 4-channel optocoupler module.md, "Delivered 2026-12-01"
+vid:pc817-4ch-module-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "PC817 4-channel optocoupler module 1" ;
+    vault:deviceId "pc817-4ch-module-1" ;
+    saref:hasDeviceKind vault:Pc817Module4Ch ;
+    vault:orderId "3077925549277197" ;
+    vault:receivedOn "2026-12-01"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/PC817 4-channel optocoupler module.md" .
+
+# 1-channel 12V module - qty 4, order 3077890804627197 (CHF 6.67), parcel LW249757255CH
+# note: Inventory/Hardware/1-channel 12V optocoupler modules.md, "Delivered 2026-12-03"
+vid:opto-1ch-12v-module-1
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "1-channel 12V optocoupler isolation module 1" ;
+    vault:deviceId "opto-1ch-12v-module-1" ;
+    saref:hasDeviceKind vault:OptoModule1Ch12V ;
+    vault:orderId "3077890804627197" ;
+    vault:receivedOn "2026-12-03"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/1-channel 12V optocoupler modules.md" .
+
+vid:opto-1ch-12v-module-2
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "1-channel 12V optocoupler isolation module 2" ;
+    vault:deviceId "opto-1ch-12v-module-2" ;
+    saref:hasDeviceKind vault:OptoModule1Ch12V ;
+    vault:orderId "3077890804627197" ;
+    vault:receivedOn "2026-12-03"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/1-channel 12V optocoupler modules.md" .
+
+vid:opto-1ch-12v-module-3
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "1-channel 12V optocoupler isolation module 3" ;
+    vault:deviceId "opto-1ch-12v-module-3" ;
+    saref:hasDeviceKind vault:OptoModule1Ch12V ;
+    vault:orderId "3077890804627197" ;
+    vault:receivedOn "2026-12-03"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/1-channel 12V optocoupler modules.md" .
+
+vid:opto-1ch-12v-module-4
+    a vault:Device, vault:InventoryItem ;
+    rdfs:label "1-channel 12V optocoupler isolation module 4" ;
+    vault:deviceId "opto-1ch-12v-module-4" ;
+    saref:hasDeviceKind vault:OptoModule1Ch12V ;
+    vault:orderId "3077890804627197" ;
+    vault:receivedOn "2026-12-03"^^xsd:date ;
+    vault:vaultNote "Inventory/Hardware/1-channel 12V optocoupler modules.md" .

@@ -1,0 +1,23 @@
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vid:   <https://pawelkat.github.io/vault-ontology/id/> .
+
+# Projects that an inventory unit is reserved for. A project is a vault note tagged #project in Notes/
+# (the tag is in each note's frontmatter, read 2026-12-12). Only projects that an instance refers to are
+# listed; the vault has many more. Minimal: label and note path.
+
+vid:project-vaulthomedisp a vault:Project ;
+    rdfs:label "VaultHomeDisp" ;
+    vault:vaultNote "Notes/VaultHomeDisp.md" .
+
+vid:project-vaulthomedisp-x4 a vault:Project ;
+    rdfs:label "VaultHomeDisp X4" ;
+    vault:vaultNote "Notes/VaultHomeDisp X4.md" .
+
+vid:project-cellar-monitoring a vault:Project ;
+    rdfs:label "Cellar monitoring" ;
+    vault:vaultNote "Notes/Cellar monitoring.md" .
+
+vid:project-vaulttune a vault:Project ;
+    rdfs:label "VaultTune" ;
+    vault:vaultNote "Notes/VaultTune.md" .

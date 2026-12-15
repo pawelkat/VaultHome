@@ -1,0 +1,187 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# SHACL shapes for the ESP32 firmware-compatibility properties (slice 4b).
+#
+# Chip and board facts are asserted on the class IRIs in ontology/esp32.ttl
+# (punning), so these shapes target subjects of the properties instead of
+# sh:targetClass. The facts live in the ontology file, so tests/validate.py
+# validates ontology/esp32.ttl as the data graph against this file. The file is
+# named *.shapes.ttl, not *.shacl.ttl, so the tests that load every
+# shapes/*.shacl.ttl together with the ontology graph do not apply it to chip
+# classes (pyshacl mixes the ontology graph into the data graph).
+# Every property is optional (a fact is left out when its source does not
+# state it); these shapes only constrain the ones that are present.
+
+<https://pawelkat.github.io/vault-ontology/shapes/esp32> a owl:Ontology ;
+    rdfs:comment "SHACL shapes for ESP32 chip and board firmware properties." ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "xsd" ; sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI ] .
+
+# ---- Chip family ------------------------------------------------------------
+
+vshape:Esp32ChipFactsShape a sh:NodeShape ;
+    sh:targetSubjectsOf vault:cpuArchitecture, vault:cpuCores, vault:rustTarget, vault:espIdfTarget,
+        vault:supportedByEspHal, vault:supportedByEmbassy, vault:espHalMinChipRevision ;
+    sh:property [
+        sh:path vault:cpuArchitecture ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( vault:Xtensa vault:RiscV ) ;
+        sh:message "A chip has exactly one cpuArchitecture, Xtensa or RiscV." ;
+    ] ;
+    sh:property [
+        sh:path vault:cpuCores ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "cpuCores is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:rustTarget ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^(xtensa-esp32[a-z0-9]*-none-elf|riscv32im[a-z]*-unknown-none-elf)$" ;
+        sh:message "rustTarget is a no_std esp-hal triple (xtensa-esp32*-none-elf or riscv32im*-unknown-none-elf)." ;
+    ] ;
+    sh:property [
+        sh:path vault:espIdfTarget ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ; sh:pattern "^esp32[a-z0-9]*$" ;
+        sh:message "espIdfTarget is lower-case like esp32s3." ;
+    ] ;
+    sh:property [
+        sh:path vault:supportedByEspHal ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "supportedByEspHal is one boolean." ;
+    ] ;
+    sh:property [
+        sh:path vault:supportedByEmbassy ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "supportedByEmbassy is one boolean." ;
+    ] ;
+    sh:property [
+        sh:path vault:espHalMinChipRevision ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:pattern "^v[0-9]+\\.[0-9]+$" ;
+        sh:message "A chip revision is written vMAJOR.MINOR." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/esp32> ;
+        sh:message "The Rust target must match the architecture: xtensa-* for Xtensa, riscv32* for RiscV." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:cpuArchitecture ?arch ; vault:rustTarget ?value .
+                FILTER ( (?arch = vault:Xtensa && !STRSTARTS(?value, "xtensa-"))
+                      || (?arch = vault:RiscV  && !STRSTARTS(?value, "riscv32")) )
+            }""" ;
+    ] .
+
+# ---- Chip or board ----------------------------------------------------------
+
+vshape:Esp32PinsAndRadiosShape a sh:NodeShape ;
+    sh:targetSubjectsOf vault:strappingPins, vault:reservedPins, vault:hasRadio, vault:datasheetUrl ;
+    sh:property [
+        sh:path vault:strappingPins ;
+        sh:datatype xsd:integer ; sh:minInclusive 0 ; sh:maxInclusive 99 ;
+        sh:message "A strapping pin is a GPIO number from 0 to 99." ;
+    ] ;
+    sh:property [
+        sh:path vault:reservedPins ;
+        sh:datatype xsd:integer ; sh:minInclusive 0 ; sh:maxInclusive 99 ;
+        sh:message "A reserved pin is a GPIO number from 0 to 99." ;
+    ] ;
+    sh:property [
+        sh:path vault:hasRadio ;
+        sh:class vault:Radio ;
+        sh:message "hasRadio is a vault:Radio individual." ;
+    ] ;
+    sh:property [
+        sh:path vault:datasheetUrl ;
+        sh:datatype xsd:anyURI ;
+        sh:pattern "^https?://" ;
+        sh:message "datasheetUrl is an http(s) URL." ;
+    ] .
+
+# ---- Board kind -------------------------------------------------------------
+
+vshape:Esp32BoardFactsShape a sh:NodeShape ;
+    sh:targetSubjectsOf vault:flashSizeMB, vault:psramSizeMB, vault:psramType, vault:usbInterface,
+        vault:moduleName, vault:displayController, vault:displayResolution, vault:touchController,
+        vault:loraChip, vault:loraFrequencyMHz, vault:batteryCharger, vault:coprocessor,
+        vault:hasConnector, vault:flashMethod, vault:boardDefinition, vault:firmwareNote ;
+    sh:property [
+        sh:path vault:flashSizeMB ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "flashSizeMB is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:psramSizeMB ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
+        sh:message "psramSizeMB is one integer, 0 or more." ;
+    ] ;
+    sh:property [
+        sh:path vault:psramType ;
+        sh:maxCount 1 ; sh:in ( vault:PsramQuad vault:PsramOctal ) ;
+        sh:message "psramType is PsramQuad or PsramOctal." ;
+    ] ;
+    sh:property [
+        sh:path vault:usbInterface ;
+        sh:class vault:UsbInterface ;
+        sh:message "usbInterface is a vault:UsbInterface individual." ;
+    ] ;
+    sh:property [
+        sh:path vault:displayResolution ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:pattern "^[0-9]+x[0-9]+$" ;
+        sh:message "displayResolution is written WIDTHxHEIGHT in pixels." ;
+    ] ;
+    sh:property [
+        sh:path vault:loraFrequencyMHz ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 100 ; sh:maxInclusive 1000 ;
+        sh:message "loraFrequencyMHz is one integer from 100 to 1000." ;
+    ] ;
+    sh:property [
+        sh:path vault:coprocessor ;
+        sh:nodeKind sh:IRI ;
+        sh:message "coprocessor is a chip family IRI." ;
+    ] ;
+    sh:property [
+        sh:path vault:hasConnector ;
+        sh:node vshape:ConnectorShape ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/esp32> ;
+        sh:message "psramType only applies when psramSizeMB is above 0." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:psramType ?value .
+                FILTER NOT EXISTS { $this vault:psramSizeMB ?mb . FILTER(?mb > 0) }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/esp32> ;
+        sh:message "loraFrequencyMHz needs loraChip." ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this vault:loraFrequencyMHz ?value .
+                FILTER NOT EXISTS { $this vault:loraChip ?chip }
+            }""" ;
+    ] .
+
+vshape:ConnectorShape a sh:NodeShape ;
+    sh:targetClass vault:Connector ;
+    sh:property [
+        sh:path vault:connectorName ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ;
+        sh:message "A connector has exactly one silkscreen name." ;
+    ] ;
+    sh:property [
+        sh:path vault:connectorType ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ;
+        sh:message "A connector has exactly one type string." ;
+    ] .

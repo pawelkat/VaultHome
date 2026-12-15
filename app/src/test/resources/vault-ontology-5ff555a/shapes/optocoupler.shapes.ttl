@@ -1,0 +1,322 @@
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix saref: <https://saref.etsi.org/core/> .
+@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+@prefix vshape: <https://pawelkat.github.io/vault-ontology/shapes#> .
+
+# SHACL shapes for optocoupler chips and optocoupler modules. Unit properties (orderId, receivedOn, status, links) are generic and
+# are in shapes/inventory.shacl.ttl.
+#
+# Chip and module facts are asserted on the class IRIs in ontology/optocoupler.ttl (punning), so the
+# chip and module shapes target subjects of the properties, as shapes/esp32-facts.shapes.ttl does.
+# The file is named *.shapes.ttl, not *.shacl.ttl, for the same reason: pyshacl mixes the ontology
+# graph into the data graph, so a *.shacl.ttl would fire on the kind classes in every unrelated
+# validation that loads shapes/*.shacl.ttl. tests/test_optocouplers.py runs it on its own.
+# A decimal property takes a Turtle integer or decimal literal (5 and 5.0 both mean 5 V), hence the sh:or.
+# Every property is optional (a fact is left out when its source does not state it); the shapes only
+# constrain the ones that are present, plus the few cross-checks below.
+#
+# Display hints for a viewer, read like the ones in shapes/sync-status.shacl.ttl. sh:order is one number
+# across the whole node, smaller first. sh:group names a sh:PropertyGroup with a label and an order.
+# The unit to print after a number is vault:displayUnit on the term in ontology/optocoupler.ttl.
+
+<https://pawelkat.github.io/vault-ontology/shapes/optocoupler> a owl:Ontology ;
+    rdfs:comment "SHACL shapes and display hints for optocoupler chips, modules and units."@en ;
+    sh:declare [ sh:prefix "rdfs" ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "owl"  ; sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "vault" ; sh:namespace "https://pawelkat.github.io/vault-ontology/ns#"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "saref" ; sh:namespace "https://saref.etsi.org/core/"^^xsd:anyURI ] ;
+    sh:declare [ sh:prefix "xsd"   ; sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI ] .
+
+# ---- Groups ---------------------------------------------------------------------
+
+vshape:OptoGroupBoard a sh:PropertyGroup ;
+    rdfs:label "Board" ; sh:order 10 ;
+    rdfs:comment "What the module is: channels, chip, markings and headers." .
+
+vshape:OptoGroupInput a sh:PropertyGroup ;
+    rdfs:label "Input side (the ESP32 drives this)" ; sh:order 20 ;
+    rdfs:comment "Series resistor, polarity, pull-down, and whether a 3.3 V GPIO is known to be enough." .
+
+vshape:OptoGroupOutput a sh:PropertyGroup ;
+    rdfs:label "Output side" ; sh:order 30 ;
+    rdfs:comment "Output stage, pull-up, supply pin and its allowed range, output polarity." .
+
+vshape:OptoGroupChipInput a sh:PropertyGroup ;
+    rdfs:label "Chip: input LED" ; sh:order 40 ;
+    rdfs:comment "Datasheet limits of the LED: forward voltage, maximum current, reverse voltage." .
+
+vshape:OptoGroupChipTransfer a sh:PropertyGroup ;
+    rdfs:label "Chip: transfer and output" ; sh:order 50 ;
+    rdfs:comment "Current transfer ratio, collector limits, isolation." .
+
+vshape:OptoGroupChipSpeed a sh:PropertyGroup ;
+    rdfs:label "Chip: speed" ; sh:order 60 ;
+    rdfs:comment "Datasheet switching times and cut-off frequency, under the datasheet test circuit." .
+
+vshape:OptoGroupSource a sh:PropertyGroup ;
+    rdfs:label "Source" ; sh:order 90 ;
+    rdfs:comment "Listing, seller, variant and datasheet." .
+
+# ---- Chip kinds -------------------------------------------------------------------
+
+vshape:OptocouplerChipShape a sh:NodeShape ;
+    sh:targetSubjectsOf vault:ledForwardCurrentMaxMA, vault:ledForwardVoltageTypV, vault:ledForwardVoltageMaxV,
+        vault:ledForwardVoltageTestMA, vault:ledReverseVoltageMaxV, vault:ctrMinPercent, vault:ctrMaxPercent,
+        vault:ctrTestCurrentMA, vault:collectorEmitterMaxV, vault:collectorCurrentMaxMA,
+        vault:isolationVoltageVrms, vault:riseTimeTypUs, vault:fallTimeTypUs, vault:cutoffFrequencyKHz ;
+    sh:property [
+        sh:path vault:ledForwardVoltageTypV ; sh:group vshape:OptoGroupChipInput ; sh:order 41 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ; sh:maxInclusive 5 ;
+        sh:message "ledForwardVoltageTypV is one decimal above 0 and at most 5 volts." ;
+    ] ;
+    sh:property [
+        sh:path vault:ledForwardVoltageMaxV ; sh:group vshape:OptoGroupChipInput ; sh:order 42 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ; sh:maxInclusive 5 ;
+        sh:message "ledForwardVoltageMaxV is one decimal above 0 and at most 5 volts." ;
+    ] ;
+    sh:property [
+        sh:path vault:ledForwardVoltageTestMA ; sh:group vshape:OptoGroupChipInput ; sh:order 43 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "ledForwardVoltageTestMA is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:ledForwardCurrentMaxMA ; sh:group vshape:OptoGroupChipInput ; sh:order 44 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "ledForwardCurrentMaxMA is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:ledReverseVoltageMaxV ; sh:group vshape:OptoGroupChipInput ; sh:order 45 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "ledReverseVoltageMaxV is one positive decimal." ;
+    ] ;
+    sh:property [
+        sh:path vault:ctrMinPercent ; sh:group vshape:OptoGroupChipTransfer ; sh:order 51 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "ctrMinPercent is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:ctrMaxPercent ; sh:group vshape:OptoGroupChipTransfer ; sh:order 52 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "ctrMaxPercent is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:ctrTestCurrentMA ; sh:group vshape:OptoGroupChipTransfer ; sh:order 53 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "ctrTestCurrentMA is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:collectorEmitterMaxV ; sh:group vshape:OptoGroupChipTransfer ; sh:order 54 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "collectorEmitterMaxV is one positive decimal." ;
+    ] ;
+    sh:property [
+        sh:path vault:collectorCurrentMaxMA ; sh:group vshape:OptoGroupChipTransfer ; sh:order 55 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "collectorCurrentMaxMA is one positive integer." ;
+    ] ;
+    sh:property [
+        sh:path vault:isolationVoltageVrms ; sh:group vshape:OptoGroupChipTransfer ; sh:order 56 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "isolationVoltageVrms is one positive integer in Vrms." ;
+    ] ;
+    sh:property [
+        sh:path vault:riseTimeTypUs ; sh:group vshape:OptoGroupChipSpeed ; sh:order 61 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "riseTimeTypUs is one positive decimal in microseconds." ;
+    ] ;
+    sh:property [
+        sh:path vault:fallTimeTypUs ; sh:group vshape:OptoGroupChipSpeed ; sh:order 62 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "fallTimeTypUs is one positive decimal in microseconds." ;
+    ] ;
+    sh:property [
+        sh:path vault:cutoffFrequencyKHz ; sh:group vshape:OptoGroupChipSpeed ; sh:order 63 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "cutoffFrequencyKHz is one positive decimal in kHz." ;
+    ] ;
+    sh:property [
+        sh:path vault:datasheetUrl ; sh:group vshape:OptoGroupSource ; sh:order 91 ;
+        sh:minCount 1 ; sh:datatype xsd:anyURI ; sh:pattern "^https?://" ;
+        sh:message "An optocoupler chip kind has a datasheetUrl, an http(s) URL: the source of its limits." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/optocoupler> ;
+        sh:message "ctrMinPercent must not exceed ctrMaxPercent." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:ctrMinPercent ?lo ; vault:ctrMaxPercent ?hi .
+                FILTER (?lo > ?hi)
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/optocoupler> ;
+        sh:message "The typical LED forward voltage must not exceed the maximum." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:ledForwardVoltageTypV ?t ; vault:ledForwardVoltageMaxV ?m .
+                FILTER (?t > ?m)
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/optocoupler> ;
+        sh:message "A CTR range needs its test current (ctrTestCurrentMA); a forward voltage needs ledForwardVoltageTestMA." ;
+        sh:select """
+            SELECT $this WHERE {
+                { $this vault:ctrMinPercent ?x . FILTER NOT EXISTS { $this vault:ctrTestCurrentMA ?c } }
+                UNION
+                { $this vault:ledForwardVoltageTypV ?x . FILTER NOT EXISTS { $this vault:ledForwardVoltageTestMA ?c } }
+            }""" ;
+    ] .
+
+# ---- Module kinds -----------------------------------------------------------------
+
+vshape:OptocouplerModuleShape a sh:NodeShape ;
+    sh:targetSubjectsOf vault:channelCount, vault:chipMarking, vault:inputResistorOhms, vault:hasIndicatorLed,
+        vault:inputActiveLevel, vault:hasInputPulldown, vault:drive3v3Confirmed, vault:minLogicHighV,
+        vault:inputDriveExampleV, vault:estimatedInputCurrentAt3v3MA, vault:outputType, vault:outputPullupOhms,
+        vault:outputSupplyPin, vault:outputSupplyMinV, vault:outputSupplyMaxV, vault:outputSupplyExampleV,
+        vault:outputActiveLevel, vault:listingUrl, vault:seller, vault:listingVariant ;
+    sh:property [
+        sh:path vault:channelCount ; sh:group vshape:OptoGroupBoard ; sh:order 11 ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ; sh:maxInclusive 16 ;
+        sh:message "A module has exactly one channelCount, an integer from 1 to 16." ;
+    ] ;
+    sh:property [
+        sh:path vault:chipMarking ; sh:group vshape:OptoGroupBoard ; sh:order 12 ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ;
+        sh:message "chipMarking is one non-empty string." ;
+    ] ;
+    sh:property [
+        sh:path vault:inputResistorOhms ; sh:group vshape:OptoGroupInput ; sh:order 21 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "inputResistorOhms is one positive integer (ohms)." ;
+    ] ;
+    sh:property [
+        sh:path vault:hasIndicatorLed ; sh:group vshape:OptoGroupInput ; sh:order 22 ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "hasIndicatorLed is one boolean." ;
+    ] ;
+    sh:property [
+        sh:path vault:inputActiveLevel ; sh:group vshape:OptoGroupInput ; sh:order 23 ;
+        sh:maxCount 1 ; sh:in ( vault:ActiveHigh vault:ActiveLow ) ;
+        sh:message "inputActiveLevel is ActiveHigh or ActiveLow." ;
+    ] ;
+    sh:property [
+        sh:path vault:hasInputPulldown ; sh:group vshape:OptoGroupInput ; sh:order 24 ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "hasInputPulldown is one boolean." ;
+    ] ;
+    sh:property [
+        sh:path vault:drive3v3Confirmed ; sh:group vshape:OptoGroupInput ; sh:order 25 ;
+        sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "drive3v3Confirmed is one boolean." ;
+    ] ;
+    sh:property [
+        sh:path vault:minLogicHighV ; sh:group vshape:OptoGroupInput ; sh:order 26 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ; sh:maxInclusive 30 ;
+        sh:message "minLogicHighV is one decimal from above 0 to 30 volts." ;
+    ] ;
+    sh:property [
+        sh:path vault:inputDriveExampleV ; sh:group vshape:OptoGroupInput ; sh:order 27 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ; sh:maxInclusive 30 ;
+        sh:message "inputDriveExampleV is one decimal from above 0 to 30 volts." ;
+    ] ;
+    sh:property [
+        sh:path vault:estimatedInputCurrentAt3v3MA ; sh:group vshape:OptoGroupInput ; sh:order 28 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "estimatedInputCurrentAt3v3MA is one positive decimal (mA)." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputType ; sh:group vshape:OptoGroupOutput ; sh:order 31 ;
+        sh:maxCount 1 ; sh:in ( vault:OutputBarePhototransistor vault:OutputBufferedPullUp ) ;
+        sh:message "outputType is OutputBarePhototransistor or OutputBufferedPullUp." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputPullupOhms ; sh:group vshape:OptoGroupOutput ; sh:order 32 ;
+        sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "outputPullupOhms is one positive integer (ohms)." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputSupplyPin ; sh:group vshape:OptoGroupOutput ; sh:order 33 ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ;
+        sh:message "outputSupplyPin is one non-empty string, the silkscreen name." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputSupplyMinV ; sh:group vshape:OptoGroupOutput ; sh:order 34 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "outputSupplyMinV is one positive decimal." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputSupplyMaxV ; sh:group vshape:OptoGroupOutput ; sh:order 35 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "outputSupplyMaxV is one positive decimal." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputSupplyExampleV ; sh:group vshape:OptoGroupOutput ; sh:order 36 ;
+        sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:integer ] ) ; sh:minExclusive 0 ;
+        sh:message "outputSupplyExampleV is one positive decimal." ;
+    ] ;
+    sh:property [
+        sh:path vault:outputActiveLevel ; sh:group vshape:OptoGroupOutput ; sh:order 37 ;
+        sh:maxCount 1 ; sh:in ( vault:ActiveHigh vault:ActiveLow ) ;
+        sh:message "outputActiveLevel is ActiveHigh or ActiveLow." ;
+    ] ;
+    sh:property [
+        sh:path vault:listingUrl ; sh:group vshape:OptoGroupSource ; sh:order 92 ;
+        sh:datatype xsd:anyURI ; sh:pattern "^https?://" ;
+        sh:message "listingUrl is an http(s) URL." ;
+    ] ;
+    sh:property [
+        sh:path vault:seller ; sh:group vshape:OptoGroupSource ; sh:order 93 ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ;
+        sh:message "seller is one non-empty string." ;
+    ] ;
+    sh:property [
+        sh:path vault:listingVariant ; sh:group vshape:OptoGroupSource ; sh:order 94 ;
+        sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ;
+        sh:message "listingVariant is one non-empty string." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/optocoupler> ;
+        sh:message "outputSupplyMinV must not exceed outputSupplyMaxV." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:outputSupplyMinV ?lo ; vault:outputSupplyMaxV ?hi .
+                FILTER (?lo > ?hi)
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/optocoupler> ;
+        sh:message "An output pull-up and an output supply pin need the buffered output type (outputType OutputBufferedPullUp), and a supply range needs a supply pin." ;
+        sh:select """
+            SELECT $this WHERE {
+                { $this vault:outputPullupOhms ?x . FILTER NOT EXISTS { $this vault:outputType vault:OutputBufferedPullUp } }
+                UNION
+                { $this vault:outputSupplyMinV|vault:outputSupplyMaxV|vault:outputSupplyExampleV ?x .
+                  FILTER NOT EXISTS { $this vault:outputSupplyPin ?p } }
+            }""" ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes <https://pawelkat.github.io/vault-ontology/shapes/optocoupler> ;
+        sh:message "A 3.3 V LED-current estimate needs the input resistor, and it must be about (3.3 V minus the typical forward voltage of the module's chip) divided by that resistor, within 1 mA, when the chip kind is known." ;
+        sh:select """
+            SELECT $this WHERE {
+                $this vault:estimatedInputCurrentAt3v3MA ?est .
+                OPTIONAL { $this vault:inputResistorOhms ?r }
+                OPTIONAL {
+                    $this rdfs:subClassOf [ owl:onProperty saref:hasDeviceKind ; owl:hasValue ?chip ] .
+                    ?chip vault:ledForwardVoltageTypV ?vf .
+                }
+                FILTER ( !BOUND(?r) || ( BOUND(?vf) && ABS(?est - (3.3 - ?vf) / ?r * 1000) > 1 ) )
+            }""" ;
+    ] .
