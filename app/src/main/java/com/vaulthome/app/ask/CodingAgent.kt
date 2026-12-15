@@ -28,7 +28,7 @@ data class AgentWorker(
     /** Idle / Busy, null when unknown. */
     val status: String?,
     val requestKey: String,
-    /** Provider label from caps (CodingAgentProvider label), else null. */
+    /** Provider label from caps (the CodingAgent node label), else null. */
     val label: String? = null,
     /** Caps resumableSessions; null when no caps were seen. */
     val resumable: Boolean? = null,
@@ -38,7 +38,7 @@ data class AgentWorker(
     val title: String get() = label ?: workerId
 }
 
-/** A CodingAgentProvider node from a caps v2 document. */
+/** A caps v3 CodingAgent node (zorg:CodingAgent, an Ask provider), found through the Ask providers graph. */
 data class CodingAgentCapsInfo(
     val providerId: String,
     val device: String,
@@ -51,30 +51,28 @@ data class CodingAgentCapsInfo(
 object CodingAgents {
     /** Runner kinds that are conversational coding agents (strands-agent serve). */
     val RUNNER_KINDS = setOf("StrandsAgent")
-    const val PROVIDER_TYPE = "CodingAgentProvider"
     const val SKILL = "CodingAgentSkill"
 
-    /** Every coding-agent provider in a caps v2 document; its worker id comes from handledByWorker (id/worker-<id>). */
+    /**
+     * Every coding agent in a caps v3 document: the Ask providers graph rows of kind [Provider.TYPE_CODING]. The worker
+     * id is the node's handledByWorker (`id/worker-<id>`), else the row's (`vid:agent-<workerId>`). A v2 document gives none.
+     */
     fun parseCaps(json: String): List<CodingAgentCapsInfo> = runCatching {
         val root = JSONObject(json)
+        if (root.optInt("schemaVersion", -1) != ProviderManifest.SCHEMA) return emptyList()
         val arr = root.optJSONArray("@graph") ?: JSONArray()
-        (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::capsNode) }
+        val byIri = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.associateBy { CapsTriples.idIri(it.optString("@id")) }
+        AskProviderGraph.liveRows(json).filter { it.kind == Provider.TYPE_CODING }.mapNotNull { r -> capsNode(r, byIri[r.iri] ?: JSONObject()) }
     }.getOrDefault(emptyList())
 
-    private fun capsNode(o: JSONObject): CodingAgentCapsInfo? {
-        val types = when (val t = o.opt("@type")) {
-            is JSONArray -> (0 until t.length()).map { ProviderManifest.localName(t.optString(it)) }
-            null -> emptyList()
-            else -> listOf(ProviderManifest.localName(t.toString()))
-        }
-        val skills = o.optJSONArray("providesSkill")?.let { a -> (0 until a.length()).map { ProviderManifest.localName(a.optString(it)) } }.orEmpty()
-        if (PROVIDER_TYPE !in types && SKILL !in skills) return null
-        val worker = ProviderManifest.localName(o.optString("handledByWorker")).removePrefix("worker-").takeIf(WorkerSnapshot::slugOk) ?: return null
-        val device = o.optJSONObject("hostedOn")?.optString("deviceId")?.takeIf(WorkerSnapshot::slugOk) ?: return null
+    private fun capsNode(r: AskProviderRow, o: JSONObject): CodingAgentCapsInfo? {
+        val handled = ProviderManifest.localName(o.optString("handledByWorker")).removePrefix("worker-").takeIf { it.isNotBlank() }
+        val worker = (handled ?: r.workerId).takeIf(WorkerSnapshot::slugOk) ?: return null
+        val device = r.device.takeIf(WorkerSnapshot::slugOk) ?: return null
         return CodingAgentCapsInfo(
-            providerId = ProviderManifest.localName(o.optString("@id")),
+            providerId = ProviderManifest.localName(r.iri),
             device = device,
-            label = o.optString("label").ifBlank { null },
+            label = r.label,
             workerId = worker,
             resumable = if (o.has("resumableSessions")) o.optBoolean("resumableSessions") else null,
             turnLimit = o.optInt("turnLimit", 0).takeIf { it > 0 },
@@ -83,7 +81,7 @@ object CodingAgents {
 
     /**
      * Coding-agent workers: a live worker snapshot whose runnerKind is a coding agent, or one that a caps document
-     * names as the handledByWorker of a CodingAgentProvider on the same device. Sorted by worker id.
+     * names as the handledByWorker of a CodingAgent on the same device. Sorted by worker id.
      */
     fun join(workers: Collection<WorkerSnapshot>, caps: Collection<CodingAgentCapsInfo>): List<AgentWorker> =
         workers.mapNotNull { w ->

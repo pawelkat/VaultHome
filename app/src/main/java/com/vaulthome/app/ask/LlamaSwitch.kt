@@ -7,12 +7,12 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * A `ChatModel` node from a caps v2 `@graph` (ontology `vault:ChatModel`). [modelId] is the host allowlist id
+ * A `ChatModel` node from a caps v3 `@graph` (ontology `vault:ChatModel`). [modelId] is the host allowlist id
  * used in a LlamaSwitch `switch <modelId>` body: the advertised `modelId`, else derived from the IRI
  * `id/<deviceId>-<modelId>`; `null` when neither gives a safe id (then the model is shown but cannot be picked).
  */
 data class ChatModelInfo(
-    /** Local name of the model IRI, e.g. `towerx-qwen3.5-9b-q5_k_m`. */
+    /** Local name of the model IRI, e.g. `<device>-qwen3.5-9b-q5_k_m`. */
     val key: String,
     val device: String,
     val label: String,

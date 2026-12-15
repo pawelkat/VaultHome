@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -80,14 +81,15 @@ fun ProvidersScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) {
             val s = store.state.value
-            val toProbe = ProviderRouting.all(ProviderMonitor.state.value.manifests, s, registry = loaded.registry.devices, suffix = suffix)
+            val now = ProviderMonitor.state.value
+            val toProbe = ProviderRouting.all(now.manifests, s, registry = loaded.registry.devices, suffix = suffix, outdated = now.outdated.keys)
                 .filter { ProviderAvailability.settingsSwitch(s).availability(it) == null }
             ProviderProbe.probe(graph.nitro, toProbe)
             delay(ProviderProbe.INTERVAL_MS)
         }
     }
 
-    val all = ProviderRouting.all(ps.manifests, ask, registry = loaded.registry.devices, suffix = suffix)
+    val all = ProviderRouting.all(ps.manifests, ask, registry = loaded.registry.devices, suffix = suffix, outdated = ps.outdated.keys)
     val sources = ProviderAvailability.chain(ask, { ps.alive[it] }, { health[it] })
     val state = all.associate { it.id to ProviderAvailability.of(it, ask.skills, sources) }
     val chat = all.filter { it.isChat }
@@ -131,6 +133,7 @@ fun ProvidersScreen(onBack: () -> Unit) {
                     add(a.label)
                     if (pinned && !usable) add("pinned, skipped while ${a.label}")
                     add("skills ${p.skills.joinToString("/")}")
+                    p.askPriority?.let { add("priority $it") }
                     p.nCtx?.let { add("nCtx $it") }
                     add(CapsAge.line(p.capsSource, p.capsAtMs, p.capsStale, System.currentTimeMillis()))
                     health[p.device]?.takeIf { !it.ok }?.let { add(it.detail.take(80)) }
@@ -141,7 +144,13 @@ fun ProvidersScreen(onBack: () -> Unit) {
                     statusColor = if (a == Availability.Available) Green else Muted.copy(alpha = if (usable) 1f else 0.55f),
                     onShowCaps = { CapsViewer.show(p.device) },
                 )
-                com.vaulthome.app.ask.LlamaSwitchJoin.forProvider(p, llama.workers.values)?.let { ModelSwitchPanel(it, llama) }
+                // The loaded model (servesModel, live over static) as a chip; the switcher only when there is a choice.
+                (p.liveModel?.label ?: p.servesModel)?.let { m ->
+                    AssistChip(onClick = {}, label = { Text("model: $m", style = MaterialTheme.typography.labelSmall) }, modifier = Modifier.padding(start = 40.dp))
+                }
+                if (p.availableModels.size > 1) {
+                    com.vaulthome.app.ask.LlamaSwitchJoin.forProvider(p, llama.workers.values)?.let { ModelSwitchPanel(it, llama) }
+                }
                 // Outside the selectable row so toggling it does not also pin the provider.
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 40.dp)) {
                     Switch(
@@ -184,7 +193,7 @@ fun ProvidersScreen(onBack: () -> Unit) {
                 Text("$id · offline (Ask stays on it until you pick another target)", color = Muted.copy(alpha = 0.7f), modifier = Modifier.padding(start = 8.dp))
             }
         }
-        all.filter { !it.isChat }.forEach { p ->
+        all.filter { !it.isAskProvider }.forEach { p ->
             Text("${p.title}: ${p.skills.joinToString("/")} only, not a chat backend", color = Muted, style = MaterialTheme.typography.bodySmall)
         }
 
@@ -203,7 +212,10 @@ fun ProvidersScreen(onBack: () -> Unit) {
             Text("Skills ${ask.skills.joinToString("/")} selected, but no available provider offers code.", color = Muted, style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { store.update { it.copy(skills = setOf(Skills.VAULT)) } }) { Text("Use Vault only") }
         }
-        ps.errors.forEach { (d, e) -> Text("$d caps: $e", color = Muted, style = MaterialTheme.typography.bodySmall) }
+        ps.outdated.forEach { (d, v) ->
+            Text("$d: caps outdated (v$v) — update needed", color = Ink, style = MaterialTheme.typography.bodySmall)
+        }
+        ps.errors.filterKeys { it !in ps.outdated }.forEach { (d, e) -> Text("$d caps: $e", color = Muted, style = MaterialTheme.typography.bodySmall) }
         Text("Caps, in order: live Zenoh vault/caps/<device>, last-known cache (stale), HTTP /caps or /health+/props, then devices.json or the derived https://<device>.$suffix URL.", color = Muted, style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = { com.vaulthome.app.devices.DevicesNav.show() }) { Text("Devices: status and power") }
     }

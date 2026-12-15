@@ -23,8 +23,8 @@ class CodingAgentTest {
     """.trimIndent()
 
     private val capsFragment = """
-        {"@context":"https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld","schemaVersion":2,"@graph":[
-          {"@id":"https://pawelkat.github.io/vault-ontology/id/towerx-strands-agent","@type":"CodingAgentProvider",
+        {"@context":"https://pawelkat.github.io/vault-ontology/context/caps-v3.jsonld","schemaVersion":3,"@graph":[
+          {"@id":"https://pawelkat.github.io/vault-ontology/id/agent-towerx-strands-agent","@type":"CodingAgent",
            "label":"Strands coding agent","hostedOn":{"@id":"https://pawelkat.github.io/vault-ontology/id/towerx","@type":"Device","deviceId":"towerx"},
            "providesSkill":["CodingAgentSkill"],"transport":"Doorbell",
            "handledByWorker":"https://pawelkat.github.io/vault-ontology/id/worker-towerx-coding-agent",

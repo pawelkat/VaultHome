@@ -14,7 +14,7 @@ data class AgentChatState(
 
 /**
  * Client of doorbell coding-agent workers on the Event Sync Zenoh session. Workers are the vault/workers snapshots
- * that [LlamaSwitchMonitor] already follows, joined with CodingAgentProvider caps ([CodingAgents.join]). Each turn is
+ * that [LlamaSwitchMonitor] already follows, joined with caps v3 CodingAgent nodes ([CodingAgents.join]). Each turn is
  * a DoorbellRequest put on the worker's requestKey; progress arrives on vault/progress/<worker>/<id>, the terminal
  * callback on vault/callback/vaulthome (routed here by [DoorbellRouter]). A missed answer is fetched from the
  * progress queryable, then from the synced result note.

@@ -1,6 +1,6 @@
 {
-  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld",
-  "schemaVersion": 2,
+  "@context": "https://pawelkat.github.io/vault-ontology/context/caps-v3.jsonld",
+  "schemaVersion": 3,
   "@graph": [
     {
       "@id": "https://pawelkat.github.io/vault-ontology/id/towerx-zenoh",

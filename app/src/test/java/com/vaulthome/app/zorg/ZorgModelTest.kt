@@ -13,7 +13,7 @@ class ZorgModelTest {
     private fun m(id: String) = assertNotNull("member $id", model.member(id)).let { model.member(id)!! }
 
     @Test fun pinnedCommitIsRecorded() {
-        assertEquals("d34e15c67083f13c454041df5b7043e908120a1a", model.pinned)
+        assertEquals("8c65ae389b2293f3b91351529479244bc8ea0c80", model.pinned)
         assertTrue(ZorgOntologyAssets.FILES.all { ZorgFixtures.open("ontology/$it").isNotBlank() })
     }
 

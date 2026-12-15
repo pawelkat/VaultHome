@@ -12,10 +12,13 @@
 # repository and same GitHub Pages host as ns#, id/ and shapes#.
 #
 # Rules this file keeps:
-#  - Additive only. No vault: term is renamed, removed or re-domained. Every class here is a subclass of
-#    vault:Device, vault:HostedService or vault:Snapshot, so old documents and shapes stay valid.
+#  - Additive, with one deliberate exception: caps v3 (breaking, Pawel's decision of 2026-12-15, Zorg is at an
+#    initial stage) moved what answers an Ask into this file (zorg:AskProvider, zorg:ChatProvider,
+#    zorg:CodingAgent, zorg:SearchIndex, zorg:usesChatProvider) and removed the generic provider classes of ns#
+#    (README, "Caps v3 migration"). Every class here is a subclass of vault:Device, vault:HostedService or
+#    vault:Snapshot.
 #  - The vault:jsonField / vault:jsonValue annotations are reused (they are annotation properties of the
-#    mapping, not Zorg concepts). A term with one is advertised in caps v2 (scripts/gen_caps.py puts it in the
+#    mapping, not Zorg concepts). A term with one is advertised in caps v3 (scripts/gen_caps.py puts it in the
 #    context and the schema). A term without one is internal: static facts in instances/*.ttl only.
 #  - Instances still assert "a vault:Device" next to their Zorg types. Validation runs with inference none, and
 #    consumers that do not read this file must still see a Device.
@@ -181,7 +184,38 @@ zorg:ZorgAgent a owl:Class ;
 zorg:IntelligentAgent a owl:Class ;
     rdfs:subClassOf zorg:ZorgAgent ;
     rdfs:label "Intelligent agent" ; skos:prefLabel "Intelligent agent" ; vault:jsonValue "IntelligentAgent" ;
-    rdfs:comment "An LLM-driven agent that decides its own steps: a Grok Build instance (runner GrokCli) or the Strands coding agent (runner StrandsAgent). The kind of agent that can be asked to fix or modify another entity, when its host has an Administer path to it." .
+    rdfs:comment "An LLM-backed agent: it answers or acts with a language model. Two kinds: zorg:AutonomousAgent (decides its own steps) and zorg:AskProvider (answers an Ask). Being LLM-backed alone does not make an agent a candidate for fixing other entities; that is zorg:AutonomousAgent." .
+
+zorg:AutonomousAgent a owl:Class ;
+    rdfs:subClassOf zorg:IntelligentAgent ;
+    rdfs:label "Autonomous agent" ; skos:prefLabel "Autonomous agent" ; vault:jsonValue "AutonomousAgent" ;
+    rdfs:comment "An intelligent agent that decides its own steps: a Grok Build instance (runner GrokCli) or the Strands coding agent (runner StrandsAgent). The kind of agent that can be asked to fix or modify another entity, when its host has a zorg:ControlPath granting zorg:Administer to it; only these are recommended for drift fixes." .
+
+zorg:AskProvider a owl:Class ;
+    rdfs:subClassOf zorg:IntelligentAgent ;
+    rdfs:label "Ask provider" ; skos:prefLabel "Ask provider" ; vault:jsonValue "AskProvider" ;
+    rdfs:comment "Abstract: use a subclass. An agent that answers an Ask from VaultHome. It advertises skills, a transport, a scope and an access mode (in caps v3, on vault/caps/<device>), and zorg:askPriority orders it in Ask routing. VaultHome's Ask providers view lists ?p a/rdfs:subClassOf* zorg:AskProvider. IRI vid:agent-<workerId>." .
+
+zorg:ChatProvider a owl:Class ;
+    rdfs:subClassOf zorg:AskProvider ;
+    rdfs:label "Chat provider" ; skos:prefLabel "Chat provider" ; vault:jsonValue "ChatProvider" ;
+    rdfs:comment "A chat model behind an OpenAI-compatible chat endpoint (POST /v1/chat/completions through the host's chat proxy in front of llama-server): the Qwen proxies on Nitro 5 and TowerX. servesModel is the model loaded now, availableModel the allowlist the host may switch to. Readiness follows llama-server. Always read-only. Caps v3 wire name ChatProvider." .
+
+zorg:CodingAgent a owl:Class ;
+    rdfs:subClassOf zorg:AskProvider, zorg:AutonomousAgent ;
+    rdfs:label "Coding agent" ; skos:prefLabel "Coding agent" ; vault:jsonValue "CodingAgent" ;
+    rdfs:comment "An agent loop that calls tools to do coding work (files, shell, web, git, MCP) on a model it reaches through a zorg:ChatProvider (zorg:usesChatProvider). A capability description: what it can do, which chat provider it uses, whether a human approves tool calls, whether sessions resume. Requests reach it through a doorbell Worker (vault:handledByWorker), not through a chat endpoint. The Strands coding agent. Caps v3 wire name CodingAgent." .
+
+zorg:SearchIndex a owl:Class ;
+    rdfs:subClassOf vault:HostedService ;
+    rdfs:label "Search index" ; skos:prefLabel "Search index" ; vault:jsonValue "SearchIndex" ;
+    rdfs:comment "An embedding search index (for example on-device EmbeddingGemma in VaultHome). It serves an embedding model and the search skill only, has no chat endpoint and is not an agent. Caps v3 wire name SearchIndex." .
+
+[] a owl:AllDisjointClasses ;
+    owl:members ( zorg:ChatProvider zorg:CodingAgent zorg:SearchIndex ) .
+
+[] a owl:AllDisjointClasses ;
+    owl:members ( zorg:ZorgAgent zorg:SearchIndex ) .
 
 zorg:ToolWorker a owl:Class ;
     rdfs:subClassOf zorg:ZorgAgent ;
@@ -251,7 +285,7 @@ zorg:ObservesLiveliness a zorg:ObservedSource, owl:NamedIndividual ;
 
 zorg:ObservesCaps a zorg:ObservedSource, owl:NamedIndividual ;
     rdfs:label "caps" ; skos:prefLabel "Caps documents" ; vault:jsonValue "ObservesCaps" ;
-    rdfs:comment "Caps v2 documents on vault/caps/<device>." .
+    rdfs:comment "Caps v3 documents on vault/caps/<device>." .
 
 zorg:ObservesWorkerSnapshots a zorg:ObservedSource, owl:NamedIndividual ;
     rdfs:label "worker snapshots" ; skos:prefLabel "Worker snapshots" ; vault:jsonValue "ObservesWorkerSnapshots" ;
@@ -376,6 +410,15 @@ zorg:healthState a owl:ObjectProperty, owl:FunctionalProperty ;
 zorg:runsAsWorker a owl:ObjectProperty, owl:FunctionalProperty ;
     rdfs:label "runs as worker" ; rdfs:domain zorg:ZorgAgent ; rdfs:range vault:Worker ;
     rdfs:comment "The doorbell vault:Worker through which this agent is called (vid:worker-towerx-grok for vid:agent-towerx-grok). The worker is the protocol role, the agent is the actor behind it; both are hostedOn the same device, and the agent IRI is vid:agent- plus the workerId. The worker node may be absent from instances/workers.ttl (the registry lists the workers that run today and has no entry for towerx-coding-agent). Internal." .
+
+zorg:usesChatProvider a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "uses chat provider" ; rdfs:domain zorg:CodingAgent ; rdfs:range zorg:ChatProvider ;
+    vault:jsonField "usesChatProvider" ;
+    rdfs:comment "The chat provider whose llama-server this coding agent calls for its model (vid:agent-towerx-qwen for vid:agent-towerx-coding-agent). The loaded model (servesModel), the allowlist (availableModel) and the context size (nCtx) are read from that provider and not repeated on the agent. Caps v3 JSON key usesChatProvider (an IRI)." .
+
+zorg:askPriority a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "Ask priority" ; skos:prefLabel "Ask priority" ; rdfs:domain zorg:AskProvider ; rdfs:range xsd:integer ;
+    rdfs:comment "Order in VaultHome's Ask routing when the user has pinned nothing: lower is tried first; ties and providers without a value (tried last) go by workerId. A provider the user pinned still goes first. Replaces VaultHome's hard-coded auto-pick (the Nitro 5 provider with only the vault skill first). Values in instances/zorg-agents.ttl: agent-nitro5-qwen 0, agent-towerx-qwen 10. Internal: a static fact, not advertised in caps." .
 
 zorg:MaintenanceCheck a owl:Class ;
     rdfs:subClassOf vault:Snapshot ;

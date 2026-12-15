@@ -16,8 +16,8 @@ class LlamaSwitchTest {
 
     /** Caps as an agent with ontology #10 advertises them, on a made-up host (nothing here may name TowerX). */
     private fun caps(device: String = "boxa", launch: Boolean = true, modelIds: Boolean = true, serves: String = "small-q4") = """
-        {"@context":"https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld","schemaVersion":2,"@graph":[
-          {"@id":"$id$device-qwen","@type":"LlmChatProvider","label":"$device chat proxy",
+        {"@context":"https://pawelkat.github.io/vault-ontology/context/caps-v3.jsonld","schemaVersion":3,"@graph":[
+          {"@id":"$id$device-qwen","@type":"ChatProvider","label":"$device chat proxy",
            "comment":"Chat proxy. Live model: Small Q4. Command: llama-server -ngl 99 -c 8192 --parallel 1.",
            "hostedOn":{"@id":"$id$device","@type":"Device","deviceId":"$device"},
            "providesSkill":["VaultSkill"],
@@ -142,7 +142,7 @@ class LlamaSwitchTest {
     }
 
     @Test fun providerWithoutModelFactsHasNoPanel() {
-        val p = Provider("x-qwen", "x", Provider.KIND_CHAT, "x", "", listOf(Skills.VAULT), "https://x/v1/chat/completions",
+        val p = Provider("x-qwen", "x", Provider.TYPE_CHAT, "x", "", listOf(Skills.VAULT), "https://x/v1/chat/completions",
             Provider.TRANSPORT_PROXY, Provider.SCOPE_TAILNET, Provider.ACCESS_READ_ONLY, true, null, null)
         assertNull(LlamaSwitchJoin.forProvider(p, emptyList()))
     }

@@ -8,14 +8,14 @@ import org.junit.Test
 
 class ProvidersTest {
     private val caps = """
-        {"@context":"https://pawelkat.github.io/vault-ontology/context/caps-v2.jsonld","schemaVersion":2,"@graph":[
-          {"@id":"https://pawelkat.github.io/vault-ontology/id/towerx-qwen","@type":"LlmChatProvider",
+        {"@context":"https://pawelkat.github.io/vault-ontology/context/caps-v3.jsonld","schemaVersion":3,"@graph":[
+          {"@id":"https://pawelkat.github.io/vault-ontology/id/agent-towerx-qwen","@type":"ChatProvider",
            "label":"Qwen on TowerX","comment":"d","providesSkill":["VaultSkill","CodeSkill"],
            "hostedOn":{"@id":"https://pawelkat.github.io/vault-ontology/id/towerx","@type":"Device","deviceId":"towerx"},
            "endpointUrl":"https://towerx.tailf52603.ts.net/v1/chat/completions",
            "transport":"ChatProxy","scope":"Tailnet","accessMode":"ReadOnly","ready":true,"nCtx":16384,"maxTokensSuggest":2048,
            "codeRoot":"/home/pawel/projects"},
-          {"@id":"https://pawelkat.github.io/vault-ontology/id/towerx-gemma","@type":"EmbeddingIndexProvider",
+          {"@id":"https://pawelkat.github.io/vault-ontology/id/towerx-gemma","@type":"SearchIndex",
            "label":"Gemma","comment":"","providesSkill":["SearchSkill"],
            "hostedOn":{"@id":"https://pawelkat.github.io/vault-ontology/id/towerx","@type":"Device","deviceId":"towerx"},
            "transport":"LocalIndex","scope":"Local","accessMode":"ReadOnly","ready":true}
@@ -30,12 +30,12 @@ class ProvidersTest {
     """.trimIndent()
 
     private fun chat(device: String, id: String, skills: List<String> = listOf(Skills.VAULT), ready: Boolean = true) = Provider(
-        id, device, Provider.KIND_CHAT, id, "", skills, "https://$device/v1/chat/completions", Provider.TRANSPORT_PROXY, Provider.SCOPE_TAILNET, Provider.ACCESS_READ_ONLY, ready, null, null,
+        id, device, Provider.TYPE_CHAT, id, "", skills, "https://$device/v1/chat/completions", Provider.TRANSPORT_PROXY, Provider.SCOPE_TAILNET, Provider.ACCESS_READ_ONLY, ready, null, null,
     )
 
-    @Test fun parsesSchemaV2() {
+    @Test fun parsesSchemaV3() {
         val list = ProviderManifest.parse(caps).getOrThrow()
-        assertEquals(listOf("towerx-qwen", "towerx-gemma"), list.map { it.id })
+        assertEquals(listOf("towerx-qwen"), list.map { it.id })
         val q = list[0]
         assertTrue(q.isChat)
         assertEquals(listOf("VaultSkill", "CodeSkill"), q.skills)
@@ -43,20 +43,24 @@ class ProvidersTest {
         assertEquals(2048, q.maxTokensSuggest)
         assertEquals("https://towerx.tailf52603.ts.net", q.baseUrl)
         assertEquals("towerx", q.hostLabel)
-        assertFalse(list[1].isChat)
-        assertNull(list[1].nCtx)
+        // A SearchIndex node (towerx-gemma) is a hosted service, not an Ask provider (caps v3).
+        assertEquals(1, list.size)
     }
 
     @Test fun unsupportedOrBrokenManifestIsAnError() {
         assertTrue(ProviderManifest.parse(v1Caps).isFailure)
         assertTrue(ProviderManifest.parse("not json").isFailure)
         assertTrue(ProviderManifest.parse("""{"schemaVersion":1,"providers":[]}""").isFailure)
-        assertTrue(ProviderManifest.parse("""{"schemaVersion":3,"@graph":[]}""").isFailure)
+        // Caps v2 (and anything not v3) is outdated: an error, no providers.
+        val v2 = ProviderManifest.parse("""{"schemaVersion":2,"@graph":[]}""")
+        assertTrue(v2.exceptionOrNull() is CapsOutdatedException)
+        assertEquals("caps outdated (v2) — update needed", v2.exceptionOrNull()!!.message)
+        assertEquals(emptyList<Provider>(), ProviderManifest.parse("""{"schemaVersion":3,"@graph":[]}""").getOrThrow())
     }
 
     @Test fun readyDefaultsToFalseAndBadEntriesAreDropped() {
         val list = ProviderManifest.parse(
-            """{"schemaVersion":2,"@graph":[{"@id":"a","@type":"LlmChatProvider","hostedOn":{"deviceId":"d"}},{"@type":"LlmChatProvider","hostedOn":{"deviceId":"d"}},{"@id":"b"}]}""",
+            """{"schemaVersion":3,"@graph":[{"@id":"a","@type":"ChatProvider","hostedOn":{"deviceId":"d"}},{"@type":"ChatProvider","hostedOn":{"deviceId":"d"}},{"@id":"b"}]}""",
         ).getOrThrow()
         assertEquals(listOf("a"), list.map { it.id })
         assertFalse(list[0].ready)
@@ -64,15 +68,15 @@ class ProvidersTest {
 
     @Test fun optionalLinkBaseIsReadAndUnknownKeysAreIgnored() {
         val list = ProviderManifest.parse(
-            """{"schemaVersion":2,"@graph":[
-                {"@id":"t","@type":"LlmChatProvider","hostedOn":{"deviceId":"towerx"},
+            """{"schemaVersion":3,"@graph":[
+                {"@id":"t","@type":"ChatProvider","hostedOn":{"deviceId":"towerx"},
                  "endpointUrl":"https://towerx.tailf52603.ts.net/v1/chat/completions",
                  "transport":"ChatProxy","linkBase":"https://towerx.tailf52603.ts.net/vault/","extra":1}
             ]}"""
         ).getOrThrow()
         assertEquals("https://towerx.tailf52603.ts.net/vault/", list.single().linkBase)
         assertNull(ProviderManifest.parse(
-            """{"schemaVersion":2,"@graph":[{"@id":"a","@type":"LlmChatProvider","hostedOn":{"deviceId":"d"}}]}"""
+            """{"schemaVersion":3,"@graph":[{"@id":"a","@type":"ChatProvider","hostedOn":{"deviceId":"d"}}]}"""
         ).getOrThrow().single().linkBase)
     }
 
@@ -204,7 +208,7 @@ class ProvidersTest {
     @Test fun manifestReplacesSettingsProviderForItsDeviceOnly() {
         val m = mapOf("towerx" to ProviderManifest.parse(caps).getOrThrow())
         val all = ProviderRouting.all(m, AskSettings())
-        assertEquals(setOf("towerx-qwen", "towerx-gemma", "nitro5-qwen", "s24-gemma"), all.map { it.id }.toSet())
+        assertEquals(setOf("towerx-qwen", "nitro5-qwen", "s24-gemma"), all.map { it.id }.toSet())
         assertFalse(all.first { it.id == "towerx-qwen" }.fromSettings)
         assertTrue(all.first { it.id == "nitro5-qwen" }.fromSettings)
     }
@@ -247,14 +251,14 @@ class ProvidersTest {
         // The query runs on a worker thread: refresh directly for a deterministic check.
         ProviderMonitor.refresh("towerx")
         val live = ProviderMonitor.state.value.manifests["towerx"]!!
-        assertEquals(listOf("towerx-qwen", "towerx-gemma"), live.map { it.id })
+        assertEquals(listOf("towerx-qwen"), live.map { it.id })
         assertEquals(CapsSource.Zenoh, live[0].capsSource)
         assertFalse(live[0].capsStale)
         assertEquals(listOf("vault/caps/towerx", "vault/caps/towerx-hub"), asked.distinct())
         ProviderMonitor.onToken("vault/presence/towerx", false)
         assertEquals(false, ProviderMonitor.alive("towerx"))
         val stale = ProviderMonitor.state.value.manifests["towerx"]!!
-        assertEquals(listOf("towerx-qwen", "towerx-gemma"), stale.map { it.id })
+        assertEquals(listOf("towerx-qwen"), stale.map { it.id })
         assertTrue(stale.all { it.capsStale })
         ProviderMonitor.onToken("vault/presence/s24", true)
         ProviderMonitor.onSessionClosed()
@@ -286,7 +290,7 @@ class ProvidersTest {
         ProviderMonitor.caller = { _, _, _ -> null }
         ProviderMonitor.refresh("towerx", now = 2_000)
         val list = ProviderMonitor.state.value.manifests["towerx"]!!
-        assertEquals(listOf("towerx-qwen", "towerx-gemma"), list.map { it.id })
+        assertEquals(listOf("towerx-qwen"), list.map { it.id })
         assertEquals(CapsSource.Zenoh, list[0].capsSource)
         assertTrue(list[0].capsStale)
         assertEquals(1_000L, list[0].capsAtMs)
@@ -333,7 +337,7 @@ class ProvidersTest {
         ProviderMonitor.onToken("vault/presence/towerx", true)
         ProviderMonitor.refresh("towerx", now = 9_000)
         val list = ProviderMonitor.state.value.manifests["towerx"]!!
-        assertEquals(listOf("towerx-qwen", "towerx-gemma"), list.map { it.id })
+        assertEquals(listOf("towerx-qwen"), list.map { it.id })
         assertEquals(CapsSource.HttpCaps, list[0].capsSource)
         assertEquals(16384, list[0].nCtx)
         ProviderMonitor.resetForTests()
@@ -353,7 +357,7 @@ class ProvidersTest {
     }
 
     @Test fun forDeviceUsesHostedOnDeviceIdNotTheZenohKey() {
-        assertEquals(listOf("towerx-qwen", "towerx-gemma"), ProviderManifest.forDevice(caps, "towerx")!!.map { it.id })
+        assertEquals(listOf("towerx-qwen"), ProviderManifest.forDevice(caps, "towerx")!!.map { it.id })
         assertNull(ProviderManifest.forDevice(caps, "nitro5"))
         assertEquals("vault/caps/**", ProviderManifest.WILDCARD)
     }
@@ -375,7 +379,7 @@ class ProvidersTest {
         assertEquals(ProviderManifest.WILDCARD, ev.zenohKey)
         assertEquals(CapsSource.Zenoh, ev.source)
         assertEquals("live Zenoh key vault/caps/**", CapsJson.sourceLabel(ev))
-        assertEquals(listOf("towerx-qwen", "towerx-gemma"), ProviderMonitor.state.value.manifests["towerx"]!!.map { it.id })
+        assertEquals(listOf("towerx-qwen"), ProviderMonitor.state.value.manifests["towerx"]!!.map { it.id })
         assertTrue(asked.contains(ProviderManifest.key("towerx")) || asked.contains(ProviderManifest.WILDCARD))
         // Raw payload is what the cache stores, including the reply key.
         val rec = ProviderMonitor.store.get("towerx")!!
@@ -437,7 +441,7 @@ class ProvidersTest {
     }
 
     @Test fun prettyJsonAndRegistryEvidence() {
-        val compact = """{"schemaVersion":2,"@graph":[]}"""
+        val compact = """{"schemaVersion":3,"@graph":[]}"""
         assertTrue(CapsJson.pretty(compact).contains("\n"))
         assertEquals("not json", CapsJson.pretty("not json"))
         val tower = com.vaulthome.app.devices.DeviceRegistryJson.bundled().devices.first { it.id == "towerx" }

@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
  * endpoints if present, caps manifest when one exists). Old stored URL prefs are ignored.
  *
  * @property excludedProviderIds providers the user turned off with "Don't use for Ask" on the Providers page,
- *   keyed by provider id (e.g. `nitro5-qwen`). They show as disabled, are not routed to, and cannot be pinned.
+ *   keyed by provider id: the Ask provider's worker id (`zorg:runsAsWorker`/`vault:workerId`), which is also
+ *   what these ids were before caps v3, so stored exclusions and pins carry over. They show as disabled, are not routed to, and cannot be pinned.
  */
 data class AskSettings(
     val askEnabled: Boolean = true,
@@ -31,13 +32,12 @@ data class AskSettings(
     val askActive: Boolean get() = askEnabled && askMode
 
     /**
-     * Where an Ask is sent first, for the remote/local badge next to the switch. Local only when both of today's
-     * Settings chat providers are in [excludedProviderIds]; routing itself is unchanged.
+     * Where an Ask is sent first, for the remote/local badge next to the switch: Remote when any remote chat provider
+     * ([ProviderRouting.remoteChatIds], from the Ask providers graph) is not in [excludedProviderIds]; routing itself is
+     * unchanged.
      */
-    val target: AskTarget get() {
-        val known = setOf(ProviderRouting.NITRO_PROVIDER_ID, ProviderRouting.TOWERX_PROVIDER_ID)
-        return if (known.any { it !in excludedProviderIds }) AskTarget.Remote else AskTarget.Local
-    }
+    fun target(remoteChatIds: Collection<String>): AskTarget =
+        if (remoteChatIds.any { it !in excludedProviderIds }) AskTarget.Remote else AskTarget.Local
 
     /** Add or remove [id] from the excluded set; a pinned provider that is excluded is unpinned. */
     fun exclude(id: String, exclude: Boolean): AskSettings {
@@ -58,12 +58,18 @@ data class AskSettings(
         /**
          * One-time migration of the old Settings "Use Nitro/TowerX for Ask" flags. [stored] is the raw
          * `excluded_providers` preference: `null` means it has not been written yet, so a `false` flag becomes the
-         * matching Settings provider id (`nitro5-qwen` / `towerx-qwen`). A present value (even blank) is kept as is.
+         * worker ids of that device's chat providers in the bundled ontology ([chatWorkerIds]). A present value (even
+         * blank) is kept as is.
          */
-        fun migrateExcluded(stored: String?, nitroEnabled: Boolean = true, towerxEnabled: Boolean = true): Set<String> =
+        fun migrateExcluded(
+            stored: String?,
+            nitroEnabled: Boolean = true,
+            towerxEnabled: Boolean = true,
+            chatWorkerIds: (String) -> List<String> = AskProviderGraph::staticChatWorkerIds,
+        ): Set<String> =
             if (stored != null) parseIds(stored) else buildSet {
-                if (!nitroEnabled) add(ProviderRouting.NITRO_PROVIDER_ID)
-                if (!towerxEnabled) add(ProviderRouting.TOWERX_PROVIDER_ID)
+                if (!nitroEnabled) addAll(chatWorkerIds(ProviderRouting.NITRO_DEVICE))
+                if (!towerxEnabled) addAll(chatWorkerIds(ProviderRouting.TOWERX_DEVICE))
             }
 
         /** Trims, adds `http://` when no scheme is typed, drops trailing slashes and a trailing `/v1`. Blank stays blank. */

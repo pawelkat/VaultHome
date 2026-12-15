@@ -39,7 +39,7 @@ class AskOrchestratorTest {
 
     private fun orchestrator(
         nitro: NitroGateway,
-        settings: AskSettings = AskSettings(excludedProviderIds = setOf(ProviderRouting.TOWERX_PROVIDER_ID)),
+        settings: AskSettings = AskSettings(excludedProviderIds = setOf("towerx-qwen")),
         search: suspend (String) -> List<SearchHit> = { hits },
         local: AnswerEngine = LocalAnswerEngineStub,
     ) = AskOrchestrator(nitro, { settings }, search, local)
@@ -81,7 +81,7 @@ class AskOrchestratorTest {
     }
 
     private fun chatProvider(device: String, id: String, skills: List<String> = listOf(Skills.VAULT), ready: Boolean = true, nCtx: Int? = 16384, max: Int? = 2048) = Provider(
-        id = id, device = device, kind = Provider.KIND_CHAT, title = id, description = "", skills = skills,
+        id = id, device = device, kind = Provider.TYPE_CHAT, title = id, description = "", skills = skills,
         endpoint = "https://$device.example.ts.net/v1/chat/completions", transport = Provider.TRANSPORT_PROXY, scope = Provider.SCOPE_TAILNET,
         access = Provider.ACCESS_READ_ONLY, ready = ready, nCtx = nCtx, maxTokensSuggest = max,
     )
@@ -147,7 +147,7 @@ class AskOrchestratorTest {
     @Test fun requestIsSizedFromTheManifest() = runBlocking {
         val gw = FakeNitro()
         val m = mapOf("nitro5" to listOf(chatProvider("nitro5", "nitro5-qwen", nCtx = 16384, max = 2048)))
-        val out = AskOrchestrator(gw, { AskSettings(excludedProviderIds = setOf(ProviderRouting.TOWERX_PROVIDER_ID)) }, { hits }, manifests = { m }).ask("q") as AskOutcome.Nitro
+        val out = AskOrchestrator(gw, { AskSettings(excludedProviderIds = setOf("towerx-qwen")) }, { hits }, manifests = { m }).ask("q") as AskOutcome.Nitro
         assertEquals(ChatOptions(2048, null), gw.options.single())
         assertEquals(null, out.sizingNote)
     }
@@ -162,7 +162,7 @@ class AskOrchestratorTest {
     @Test fun missingNCtxOmitsMaxTokensForTowerXAndHasNoSizingNote() = runBlocking {
         val gw = TwoHosts(Health.Ok, nitro = Health.Down("x"))
         // Settings-synthesised TowerX provider has no nCtx / maxTokensSuggest.
-        val out = withTowerX(gw, agent = true, settings = AskSettings(excludedProviderIds = setOf(ProviderRouting.NITRO_PROVIDER_ID))).ask("q") as AskOutcome.Nitro
+        val out = withTowerX(gw, agent = true, settings = AskSettings(excludedProviderIds = setOf("nitro5-qwen"))).ask("q") as AskOutcome.Nitro
         assertEquals("TowerX", out.host)
         assertEquals(ChatOptions(null, null), gw.options.single())
         assertEquals(null, out.sizingNote)
@@ -200,7 +200,7 @@ class AskOrchestratorTest {
 
     @Test fun nitroDisabledSkipsHealthAndFallsBackToHits() = runBlocking {
         val nitro = FakeNitro()
-        val out = orchestrator(nitro, AskSettings(excludedProviderIds = setOf(ProviderRouting.NITRO_PROVIDER_ID, ProviderRouting.TOWERX_PROVIDER_ID))).ask("watch?")
+        val out = orchestrator(nitro, AskSettings(excludedProviderIds = setOf("nitro5-qwen", "towerx-qwen"))).ask("watch?")
         out as AskOutcome.SearchOnly
         assertEquals(NitroSkip.Disabled, out.nitro)
         assertEquals(0, nitro.healthCalls)
@@ -280,7 +280,7 @@ class AskOrchestratorTest {
         }
         val reg = listOf(com.vaulthome.app.devices.RegDevice("nitro5", "Nitro 5", "pc", endpoints = mapOf("lan" to lan)))
         val out = AskOrchestrator(
-            gw, { AskSettings(excludedProviderIds = setOf(ProviderRouting.TOWERX_PROVIDER_ID)) }, { hits },
+            gw, { AskSettings(excludedProviderIds = setOf("towerx-qwen")) }, { hits },
             registry = { reg },
         ).ask("q") as AskOutcome.Nitro
         assertEquals("from lan", out.answer)
@@ -292,7 +292,7 @@ class AskOrchestratorTest {
         val port = ServerSocket(0).use { it.localPort }
         val out = AskOrchestrator(
             NitroClient(healthTimeoutMs = 300),
-            { AskSettings(excludedProviderIds = setOf(ProviderRouting.TOWERX_PROVIDER_ID)) },
+            { AskSettings(excludedProviderIds = setOf("towerx-qwen")) },
             { hits },
             registry = { listOf(com.vaulthome.app.devices.RegDevice("nitro5", "Nitro 5", "pc", chatProxy = "http://127.0.0.1:$port")) },
         ).ask("watch?")

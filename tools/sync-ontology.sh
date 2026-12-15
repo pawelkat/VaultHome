@@ -20,6 +20,7 @@ files=(
   instances/zorg.ttl
   instances/zorg-agents.ttl
   instances/zorg-controlpaths.ttl
+  instances/models.ttl
 )
 full="$(git -C "$repo" rev-parse --verify "$commit^{commit}")"
 mkdir -p "$dest/ontology" "$dest/instances"

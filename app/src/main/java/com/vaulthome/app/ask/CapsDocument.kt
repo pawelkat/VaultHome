@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Which device a caps v2 document describes, independent of whether it lists a chat or embedding provider.
+ * Which device a caps document (v3, or an outdated v2 one) describes, independent of whether it lists a chat or embedding provider.
  *
  * [ProviderManifest.forDevice] only recognises provider nodes (`hostedOn.deviceId`). Since vault-ontology #20 a
  * device can answer `vault/caps/<device>` with no provider at all: the S24 (VaultHome) answers with
@@ -14,11 +14,14 @@ import org.json.JSONObject
  */
 object CapsDocument {
     private const val ID_BASE = "https://pawelkat.github.io/vault-ontology/id/"
+    private val ACCEPTED = setOf(2, ProviderManifest.SCHEMA)
 
     /** Devices the document is about: every `publishedOn` and `hostedOn.deviceId` in its graph. */
     fun devices(json: String): Set<String> {
         val root = runCatching { JSONObject(json.trim()) }.getOrNull() ?: return emptySet()
-        if (root.optInt("schemaVersion", -1) != ProviderManifest.SCHEMA) return emptySet()
+        // v2 too: an outdated host still owns its document (shown as "caps outdated"), and its sync/software nodes
+        // keep feeding the Devices view.
+        if (root.optInt("schemaVersion", -1) !in ACCEPTED) return emptySet()
         val arr = root.optJSONArray("@graph") ?: return emptySet()
         val out = LinkedHashSet<String>()
         for (i in 0 until arr.length()) {
@@ -33,7 +36,7 @@ object CapsDocument {
         return out
     }
 
-    /** True when [json] is a caps v2 document about [device]. */
+    /** True when [json] is a caps document about [device]. */
     fun describes(json: String, device: String): Boolean = device.isNotBlank() && device in devices(json)
 
     /** True when the graph has a HubSyncStatus node (the hub's own document on vault/caps/<hub>-hub). */

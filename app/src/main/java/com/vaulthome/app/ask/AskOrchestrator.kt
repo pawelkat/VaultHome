@@ -96,6 +96,8 @@ class AskOrchestrator(
     private val maxCitations: Int = com.vaulthome.app.index.SearchConfig.ASK_TOP_K,
     /** Providers from caps manifests (`device -> providers`); devices without one use the Settings URLs. */
     private val manifests: () -> Map<String, List<Provider>> = { emptyMap() },
+    /** Devices whose caps are outdated (caps v2): they get no providers, not even registry fallbacks. */
+    private val outdated: () -> Set<String> = { emptySet() },
     /** Zenoh presence token `vault/presence/<device>`: true/false, `null` = unknown or no Zenoh session. */
     private val deviceAlive: (String) -> Boolean? = { null },
     /** Last `/health` per device (temporary S24 availability source). */
@@ -112,7 +114,7 @@ class AskOrchestrator(
     fun routing(): Routing {
         val s = settings()
         val sources = ProviderAvailability.chain(s, deviceAlive, healthSample, now)
-        val all = ProviderRouting.all(manifests(), s, registry = registry(), suffix = TailnetUrls.suffix(routerEndpoints()))
+        val all = ProviderRouting.all(manifests(), s, registry = registry(), suffix = TailnetUrls.suffix(routerEndpoints()), outdated = outdated())
         return ProviderRouting.route(all, s.pinnedProviderId, s.skills) { ProviderAvailability.of(it, s.skills, sources) }
     }
 
