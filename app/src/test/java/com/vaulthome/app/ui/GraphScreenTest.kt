@@ -5,12 +5,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.vaulthome.app.graph.TtlFileStatus
-import com.vaulthome.app.graph.TtlGraphUiState
-import com.vaulthome.app.graph.TtlLoadResult
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
+import com.vaulthome.app.graph.GraphFileKind
+import com.vaulthome.app.graph.GraphFileRow
+import com.vaulthome.app.graph.GraphLinkMismatch
+import com.vaulthome.app.graph.GraphStart
+import com.vaulthome.app.graph.VaultGraphResult
+import com.vaulthome.app.graph.VaultGraphUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,66 +31,101 @@ import org.robolectric.annotation.GraphicsMode
 class GraphScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    private val result = TtlLoadResult(
+    private val result = VaultGraphResult(
         files = listOf(
-            TtlFileStatus("Ontology/core.ttl", 120, null, 1.5),
-            TtlFileStatus("Ontology/broken.ttl", 0, "Parser error at line 4 column 2: oops", 0.2),
+            GraphFileRow("Ontology/core.ttl", GraphFileKind.TTL, 120),
+            GraphFileRow("Ontology/broken.ttl", GraphFileKind.TTL, 0, "Parser error at line 4 column 2: oops"),
+            GraphFileRow("Inventory/TowerX.md", GraphFileKind.NOTE, 14),
         ),
         removed = emptyList(),
-        totalTriples = 120,
-        elapsedMs = 3.0,
+        ttlCount = 1,
+        noteCount = 1,
+        totalTriples = 134,
+        resolvedTriples = 10,
+        resolvedLinks = 7,
+        unresolvedLinks = 2,
+        mismatches = listOf(GraphLinkMismatch("Notes/Copy.md", "host", "link-id-mismatch", "host links to Nitro5 but host_id is vid:towerx")),
+        start = GraphStart.SNAPSHOT,
+        snapshotNote = null,
+        loaded = 1,
+        unchanged = 2,
+        savedSnapshot = true,
+        elapsedMs = 42.0,
+        snapshotPath = "/cache/vault-graph/vault-graph.snapshot",
     )
 
-    private fun show(state: TtlGraphUiState, onOpen: (String) -> Unit = {}, onCopy: (String) -> Unit = {}) {
+    private fun show(state: VaultGraphUiState, onOpen: (String) -> Unit = {}, onCopy: (String) -> Unit = {}, onRebuild: () -> Unit = {}) {
         compose.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) { Surface { androidx.compose.foundation.layout.Column { GraphBody(state, onOpen, onCopy) } } }
+            MaterialTheme(colorScheme = darkColorScheme()) { Surface { androidx.compose.foundation.layout.Column { GraphBody(state, onOpen, onCopy, onRebuild) } } }
         }
     }
 
-    @Test fun listsFilesWithCountsAndTheParseError() {
-        show(TtlGraphUiState(result = result, backendLabel = "fake"))
+    @Test fun showsSummaryStatsFilesAndMismatches() {
+        show(VaultGraphUiState(result = result, backendLabel = "fake"))
+        compose.onNodeWithText("1 .ttl · 1 .md · 134 triples").assertIsDisplayed()
+        compose.onNodeWithText("Links: 7 resolved · 2 unresolved · 1 mismatch").assertIsDisplayed()
+        compose.onNodeWithText("Start: restored from cache snapshot · 42 ms").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
         compose.onNodeWithText("Ontology/core.ttl").assertIsDisplayed()
-        compose.onNodeWithText("120 triples").assertIsDisplayed()
+        compose.onNodeWithText("Inventory/TowerX.md").assertIsDisplayed()
         compose.onNodeWithText("Parser error at line 4 column 2: oops").assertIsDisplayed()
-        compose.onNodeWithText("1 file loaded, 1 failed · 120 triples · 3 ms").assertIsDisplayed()
+        compose.onNodeWithText("link-id-mismatch · host").assertIsDisplayed()
     }
 
-    @Test fun tappingAFileOpensItsTtlView() {
+    @Test fun tappingAFileOrMismatchOpensIt() {
         val opened = mutableListOf<String>()
-        show(TtlGraphUiState(result = result), onOpen = { opened += it })
+        show(VaultGraphUiState(result = result), onOpen = { opened += it })
+        compose.onNodeWithText("link-id-mismatch · host").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
         compose.onNodeWithText("Ontology/core.ttl").performClick()
-        compose.onNodeWithText("Ontology/broken.ttl").performClick() // a failed file still opens (raw view helps fix it). NoteScreen stack restore is in NoteStackRestoreTest.
-        assertEquals(listOf("Ontology/core.ttl", "Ontology/broken.ttl"), opened)
+        compose.onNodeWithText("Inventory/TowerX.md").performClick()
+        assertEquals(listOf("Notes/Copy.md", "Ontology/core.ttl", "Inventory/TowerX.md"), opened)
+    }
+
+    @Test fun filterChipsNarrowTheList() {
+        show(VaultGraphUiState(result = result))
+        compose.onNodeWithText("Notes 1").performClick()
+        compose.onNodeWithText("Inventory/TowerX.md").assertIsDisplayed()
+        compose.onNodeWithText("Ontology/core.ttl").assertDoesNotExist()
+        compose.onNodeWithText("TTL 2").performClick()
+        compose.onNodeWithText("Ontology/core.ttl").assertIsDisplayed()
+        compose.onNodeWithText("Inventory/TowerX.md").assertDoesNotExist()
+    }
+
+    @Test fun rebuildButtonCallsRebuild() {
+        var rebuilt = 0
+        show(VaultGraphUiState(result = result), onRebuild = { rebuilt++ })
+        compose.onNodeWithText("Rebuild").performClick()
+        assertEquals(1, rebuilt)
     }
 
     private val expectedCopy = "Ontology/broken.ttl\nParser error at line 4 column 2: oops"
 
     @Test fun copyAllErrorsCopiesPathAndMessage() {
         val copied = mutableListOf<String>()
-        show(TtlGraphUiState(result = result), onCopy = { copied += it })
+        show(VaultGraphUiState(result = result), onCopy = { copied += it })
         compose.onNodeWithText("Copy all errors").performClick()
         assertEquals(listOf(expectedCopy), copied)
     }
 
     @Test fun perFileCopyErrorCopiesThatFilesError() {
         val copied = mutableListOf<String>()
-        val onlyBad = result.copy(files = result.files.drop(1))
-        show(TtlGraphUiState(result = onlyBad), onCopy = { copied += it })
+        show(VaultGraphUiState(result = result), onCopy = { copied += it })
         compose.onNodeWithText("Copy error").performClick()
         assertEquals(listOf(expectedCopy), copied)
     }
 
     @Test fun fatalErrorIsShownWithCopy() {
         val copied = mutableListOf<String>()
-        show(TtlGraphUiState(fatal = "dlopen failed: cannot locate symbol"), onCopy = { copied += it })
+        show(VaultGraphUiState(fatal = "dlopen failed: cannot locate symbol"), onCopy = { copied += it })
         compose.onNodeWithText("dlopen failed: cannot locate symbol").assertIsDisplayed()
         compose.onNodeWithText("Copy error").performClick()
         assertEquals(listOf("dlopen failed: cannot locate symbol"), copied)
     }
 
     @Test fun emptyVaultSaysSo() {
-        show(TtlGraphUiState(result = TtlLoadResult(emptyList(), emptyList(), 0, 0.0)))
-        compose.onNodeWithText("No .ttl files found. Pick the vault in Settings, then reload.").assertIsDisplayed()
+        show(VaultGraphUiState(result = result.copy(files = emptyList(), mismatches = emptyList())))
+        compose.onNodeWithText("No .ttl or Markdown files found. Pick the vault in Settings, then reload.").assertIsDisplayed()
     }
 
     @Test fun navReturnsToThePageOnlyAfterOpeningAFile() {

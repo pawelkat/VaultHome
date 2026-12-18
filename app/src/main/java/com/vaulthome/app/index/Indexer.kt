@@ -15,7 +15,18 @@ class Indexer(
     private val embedder: Embedder,
     private val status: IndexStatusStore,
     private val tags: TagIndex,
+    /** Runs before each index pass (full or event-driven): the vault graph sync. Its failures never fail indexing. */
+    private val beforeIndex: () -> Unit = {},
 ) {
+    private fun graphFirst() {
+        try {
+            beforeIndex()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
     /** One index run at a time: the manual/Worker full pass and the Zenoh-event passes never interleave. */
     private val runLock = Mutex()
 
@@ -27,6 +38,7 @@ class Indexer(
      * or the vault is not granted, so the caller can fall back to a full [indexAll] later.
      */
     suspend fun indexPaths(paths: Collection<String>): Boolean = runLock.withLock {
+        graphFirst()
         if (!store.hasReadAccess() || !models.isReady()) return@withLock false
         val wanted = paths.filter(ReindexPlan::isIndexable).distinct()
         if (wanted.isEmpty()) return@withLock true
@@ -78,6 +90,7 @@ class Indexer(
     }
 
     private suspend fun indexAllLocked() {
+        graphFirst()
         if (!store.hasReadAccess()) {
             status.update(IndexProgress(phase = "error", message = "Grant the Vault folder first"))
             return

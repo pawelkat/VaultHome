@@ -66,6 +66,23 @@ class VaultReader(
         return found.also { turtleCache = it }
     }
 
+    /**
+     * Every `.ttl`, `.md` and `.markdown` file of the vault (hidden dot-folders skipped), for the vault graph
+     * (Step 3). One DocumentsContract children query per directory ([FastTreeScan]); not cached, so each graph
+     * sync sees the current mtimes.
+     */
+    fun scanGraphFiles(): List<VaultFile> {
+        val tree = store.treeUri() ?: return emptyList()
+        val t0 = System.nanoTime()
+        var queries = 0
+        val list = { docId: String -> queries++; queryChildren(tree, docId) }
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val found = mutableListOf<FoundDoc>()
+        FastTreeScan.walk(list(rootId), "", list, { VaultFiles.isTurtle(it) || VaultFiles.isMarkdown(it) }, found)
+        Log.i(GRAPH_TAG, "scanGraphFiles: ${found.size} files in ${"%.0f".format((System.nanoTime() - t0) / 1e6)} ms, $queries provider queries")
+        return found.map { VaultFile(it.path, it.mtime, DocumentsContract.buildDocumentUriUsingTree(tree, it.id)) }
+    }
+
     /** One query for a directory's children: id, name, mime, mtime. */
     private fun queryChildren(tree: Uri, docId: String): List<DocEntry> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)

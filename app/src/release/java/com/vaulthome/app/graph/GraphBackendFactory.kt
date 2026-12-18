@@ -5,4 +5,12 @@ object GraphBackendFactory {
     fun provider(context: android.content.Context) = TtlGraphBackendProvider {
         error("The Oxigraph library is only included in debug builds.")
     }
+
+    fun vaultProvider(context: android.content.Context) = VaultGraphBackendProvider {
+        error("The Oxigraph library is only included in debug builds.")
+    }
+}
+
+internal object OxigraphBackend {
+    fun labelOrNull(): String? = null
 }

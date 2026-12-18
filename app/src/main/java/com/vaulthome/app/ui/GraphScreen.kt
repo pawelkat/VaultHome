@@ -17,7 +17,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,7 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,9 +45,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vaulthome.app.VaultHomeApp
-import com.vaulthome.app.graph.TtlFileStatus
-import com.vaulthome.app.graph.TtlGraphLoader
-import com.vaulthome.app.graph.TtlGraphUiState
+import com.vaulthome.app.graph.GraphFileKind
+import com.vaulthome.app.graph.GraphFileRow
+import com.vaulthome.app.graph.VaultGraphSync
+import com.vaulthome.app.graph.VaultGraphUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -86,17 +91,19 @@ private val GraphIcon: ImageVector = ImageVector.Builder(
 
 private val Bad = Color(0xFFE57373)
 
+enum class GraphFilter(val label: String) { ALL("All"), TTL("TTL"), NOTES("Notes"), MISMATCHES("Mismatches") }
+
 /**
- * TTL files parsed into the in-memory Oxigraph store: path, triple count, and the parse error when a file failed.
- * Tapping a row opens that file in the rendered TTL view ([onOpenFile] gets the vault-relative path).
+ * Vault graph page (Step 3 + Step 1a): `.ttl` files and Markdown notes in the in-memory Oxigraph store, with
+ * summary stats, link mismatches and the loaded files. Tapping a file or mismatch opens it ([onOpenFile] gets the
+ * vault-relative path). Reload syncs incrementally; Rebuild drops the cache snapshot and loads everything again.
  */
 @Composable
 fun GraphScreen(onBack: () -> Unit, onOpenFile: (String) -> Unit) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
-    val model = (ctx.applicationContext as VaultHomeApp).graph.ttlGraph
+    val model = (ctx.applicationContext as VaultHomeApp).graph.vaultGraph
     val state by model.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { model.loadIfNeeded() }
 
@@ -105,73 +112,126 @@ fun GraphScreen(onBack: () -> Unit, onOpenFile: (String) -> Unit) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Ink)
             }
-            Text("TTL graph", style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.weight(1f))
+            Text("Vault graph", style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.weight(1f))
             if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else IconButton(onClick = { scope.launch { model.reload() } }) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Reload TTL files", tint = Color(0xFFB0B0B0))
+            else IconButton(onClick = { model.reload() }) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Sync graph", tint = Color(0xFFB0B0B0))
             }
         }
-        androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxWidth()) {
-            GraphBody(state, onOpenFile, onCopy = { clipboard.setText(AnnotatedString(it)) })
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            GraphBody(
+                state, onOpenFile,
+                onCopy = { clipboard.setText(AnnotatedString(it)) },
+                onRebuild = { model.rebuild() },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GraphBody(
+    state: VaultGraphUiState,
+    onOpenFile: (String) -> Unit,
+    onCopy: (String) -> Unit,
+    onRebuild: () -> Unit = {},
+) {
+    var filter by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(GraphFilter.ALL) }
+    Column(Modifier.fillMaxSize()) {
+        state.fatal?.let { fatal ->
+            Text("Could not load the graph.", color = Bad, style = MaterialTheme.typography.bodyMedium)
+            SelectionContainer {
+                Text(fatal, color = Bad, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onCopy(fatal) }) { Text("Copy error") }
+                OutlinedButton(onClick = onRebuild, enabled = !state.loading) { Text("Rebuild") }
+            }
+        }
+        val result = state.result
+        if (result == null) {
+            if (state.fatal == null) Text(state.stage ?: "Loading…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+            return@Column
+        }
+        state.backendLabel?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
+        VaultGraphSync.summaryLines(result).forEachIndexed { i, line ->
+            Text(line, color = if (i == 0) Ink else Muted, style = if (i == 0) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
+        }
+        if (state.loading) Text(state.stage ?: "Syncing…", color = Muted, style = MaterialTheme.typography.labelSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onRebuild, enabled = !state.loading) { Text("Rebuild") }
+            if (result.failed.isNotEmpty()) {
+                OutlinedButton(onClick = { onCopy(result.failed.joinToString("\n\n") { "${it.path}\n${it.error}" }) }) { Text("Copy all errors") }
+            }
+        }
+        if (result.removed.isNotEmpty()) {
+            Text("Dropped (no longer in the vault): ${result.removed.joinToString()}", color = Muted, style = MaterialTheme.typography.labelSmall)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GraphFilter.entries.forEach { f ->
+                val n = when (f) {
+                    GraphFilter.ALL -> result.files.size
+                    GraphFilter.TTL -> result.files.count { it.kind == GraphFileKind.TTL }
+                    GraphFilter.NOTES -> result.files.count { it.kind == GraphFileKind.NOTE }
+                    GraphFilter.MISMATCHES -> result.mismatches.size
+                }
+                FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text("${f.label} $n") })
+            }
+        }
+        if (result.files.isEmpty() && result.mismatches.isEmpty()) {
+            Text(
+                "No .ttl or Markdown files found. Pick the vault in Settings, then reload.",
+                color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp),
+            )
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (filter == GraphFilter.ALL || filter == GraphFilter.MISMATCHES) {
+                if (result.mismatches.isEmpty()) {
+                    if (filter == GraphFilter.MISMATCHES) item { Text("No link mismatches.", color = Muted, modifier = Modifier.padding(vertical = 8.dp)) }
+                } else {
+                    item { Text("Link mismatches", color = Ink, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+                    items(result.mismatches) { m ->
+                        Column(Modifier.fillMaxWidth().clickable { onOpenFile(m.path) }.padding(vertical = 8.dp)) {
+                            Text(m.path, color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                            Text("${m.kind} · ${m.key}", color = Bad, style = MaterialTheme.typography.labelMedium)
+                            Text(m.detail, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    }
+                }
+            }
+            if (filter != GraphFilter.MISMATCHES) {
+                val files = result.files.filter {
+                    when (filter) {
+                        GraphFilter.TTL -> it.kind == GraphFileKind.TTL
+                        GraphFilter.NOTES -> it.kind == GraphFileKind.NOTE
+                        else -> true
+                    }
+                }
+                if (filter == GraphFilter.ALL && result.mismatches.isNotEmpty()) {
+                    item { Text("Files", color = Ink, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+                }
+                items(files, key = { it.path }) { file ->
+                    FileRow(file, onOpen = { onOpenFile(file.path) }, onCopy = onCopy)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                }
+            }
         }
     }
 }
 
 @Composable
-internal fun GraphBody(state: TtlGraphUiState, onOpenFile: (String) -> Unit, onCopy: (String) -> Unit) {
-    val result = state.result
-    state.fatal?.let { fatal ->
-        Text("Could not load the graph.", color = Bad, style = MaterialTheme.typography.bodyMedium)
-        SelectionContainer {
-            Text(fatal, color = Bad, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        }
-        OutlinedButton(onClick = { onCopy(fatal) }) { Text("Copy error") }
-    }
-    if (result == null) {
-        // A load in progress shows what it is doing and the files loaded so far, so the page is never blank.
-        if (state.fatal == null) Text(state.stage ?: "Loading…", color = Muted, style = MaterialTheme.typography.bodyMedium)
-        if (state.partial.isNotEmpty()) FileList(state.partial, onOpenFile, onCopy)
-        return
-    }
-    state.backendLabel?.let { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
-    Text(TtlGraphLoader.summary(result), color = Ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 4.dp))
-    if (result.failed.isNotEmpty()) {
-        OutlinedButton(onClick = { onCopy(TtlGraphLoader.errorReport(result)) }) { Text("Copy all errors") }
-    }
-    if (result.removed.isNotEmpty()) {
-        Text("Dropped (no longer in the vault): ${result.removed.joinToString()}", color = Muted, style = MaterialTheme.typography.labelSmall)
-    }
-    if (result.files.isEmpty()) {
-        Text(
-            "No .ttl files found. Pick the vault in Settings, then reload.",
-            color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp),
-        )
-        return
-    }
-    FileList(result.files, onOpenFile, onCopy)
-}
-
-@Composable
-private fun FileList(files: List<TtlFileStatus>, onOpenFile: (String) -> Unit, onCopy: (String) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(files, key = { it.path }) { file ->
-            FileRow(file, onOpen = { onOpenFile(file.path) }, onCopy = onCopy)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        }
-    }
-}
-
-@Composable
-private fun FileRow(file: TtlFileStatus, onOpen: () -> Unit, onCopy: (String) -> Unit) {
+private fun FileRow(file: GraphFileRow, onOpen: () -> Unit, onCopy: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                file.path, color = if (file.ok) Ink else Bad, fontFamily = FontFamily.Monospace,
+                file.path, color = if (file.error == null) Ink else Bad, fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
             )
             Text(
-                if (file.ok) "${"%,d".format(file.triples)} triples" else "failed",
-                color = if (file.ok) Muted else Bad, style = MaterialTheme.typography.labelMedium,
+                if (file.error == null) "${"%,d".format(file.triples)} triples" else "failed",
+                color = if (file.error == null) Muted else Bad, style = MaterialTheme.typography.labelMedium,
             )
         }
         if (file.error != null) {
@@ -179,8 +239,6 @@ private fun FileRow(file: TtlFileStatus, onOpen: () -> Unit, onCopy: (String) ->
                 Text(file.error, color = Bad, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
             OutlinedButton(onClick = { onCopy("${file.path}\n${file.error}") }) { Text("Copy error") }
-        } else {
-            Text("%.1f ms".format(file.ms), color = Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
