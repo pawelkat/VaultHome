@@ -181,3 +181,68 @@ class TripleInspectorNativeTest {
         assertTrue(none.triples.isEmpty())
     }
 }
+
+/** The generated Turtle must parse cleanly with VaultHome's existing TTL parser (the clickable TTL viewer uses it). */
+class TripleInspectorTurtleParseTest {
+    private fun check(triples: List<GraphTriple>): Pair<String, com.vaulthome.app.ttl.TurtleDocument> {
+        val ttl = TripleInspector.turtle(triples)
+        val doc = com.vaulthome.app.ttl.Turtle.parse(ttl)
+        assertEquals("parse errors in:\n$ttl\n${doc.errors}", emptyList<String>(), doc.errors)
+        assertEquals("triple count in:\n$ttl", triples.distinct().size, doc.triples.size)
+        return ttl to doc
+    }
+
+    private val V = "https://pawelkat.github.io/vault-ontology/ns#"
+    private val TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+
+    @Test fun noteWithPrefixesTypesAndGroupedObjectsParses() {
+        val s = "urn:vault:note:Notes/foo.md"
+        val (ttl, doc) = check(
+            listOf(
+                GraphTriple(s, TYPE, V + "Note"),
+                GraphTriple(s, TYPE, V + "GeneralNote"),
+                GraphTriple(s, V + "inFolder", "Notes"),
+                GraphTriple(s, V + "linksTo", "urn:vault:note:Inventory/TowerX.md"),
+                GraphTriple(s, V + "linksTo", "urn:vault:note:Inventory/nitro5.md"),
+                GraphTriple(s, V + "hasTag", "https://pawelkat.github.io/vault-ontology/tag/zorg"),
+            ),
+        )
+        assertTrue(ttl, "a vault:GeneralNote, vault:Note ;" in ttl)
+        assertEquals(setOf("vault", "tag"), doc.prefixes.keys)
+        assertEquals(1, doc.groups.size)
+    }
+
+    @Test fun pathsWithSpacesAndSpecialCharactersParse() {
+        for (path in listOf("Notes/My Note #1.md", "Notes/Zażółć gęślą jaźń.md", "Notes/100% \"quoted\" <x>.md", "Notes/a?b&c.md")) {
+            val s = "urn:vault:note:" + TripleInspector.encodePath(path)
+            val (_, doc) = check(
+                listOf(
+                    GraphTriple(s, TYPE, V + "Note"),
+                    GraphTriple(s, V + "path", path),
+                    GraphTriple(s, V + "linksTo", s),
+                ),
+            )
+            assertEquals(path, TripleInspector.notePathOf(doc.groups.single().subject.resolvedIri!!))
+        }
+    }
+
+    @Test fun blankNodesLiteralsWithEscapesAndOddIrisParse() {
+        check(
+            listOf(
+                GraphTriple("_:b0", "urn:p", "_:b1"),
+                GraphTriple("_:b0", V + "title", "Quote \" and \\ slash\nnew\ttab"),
+                GraphTriple("urn:vault:note:a", V + "linksTo", V + "weird local"),
+                GraphTriple("urn:vault:note:a", V + "n", "123 not a number?"),
+                GraphTriple("urn:vault:note:a", V + "empty", ""),
+            ),
+        )
+    }
+
+    @Test fun notePathRoundTrips() {
+        for (path in listOf("Inventory/TowerX.md", "Notes/My Note #1.md", "Notes/Zażółć gęślą jaźń.md", "Notes/100%.md")) {
+            assertEquals(path, TripleInspector.notePathOf("urn:vault:note:" + TripleInspector.encodePath(path)))
+        }
+        assertEquals(null, TripleInspector.notePathOf("https://pawelkat.github.io/vault-ontology/id/towerx"))
+        assertEquals(null, TripleInspector.notePathOf("urn:vault:note:"))
+    }
+}

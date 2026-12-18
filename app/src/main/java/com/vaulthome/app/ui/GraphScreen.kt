@@ -131,6 +131,11 @@ fun GraphScreen(onBack: () -> Unit, onOpenFile: (String) -> Unit) {
                 onBack = closeInspector,
                 onOpenFile = { inspecting = null; onOpenFile(path) },
                 onCopy = { clipboard.setText(AnnotatedString(it)) },
+                onOpenNote = { note -> inspecting = null; onOpenFile(note) },
+                onIri = { iri ->
+                    clipboard.setText(AnnotatedString(iri))
+                    android.widget.Toast.makeText(ctx, "Copied IRI", android.widget.Toast.LENGTH_SHORT).show()
+                },
             )
             return@Column
         }
@@ -317,6 +322,10 @@ internal fun androidx.compose.foundation.layout.ColumnScope.TripleInspectorView(
     onBack: () -> Unit,
     onOpenFile: (() -> Unit)?,
     onCopy: (String) -> Unit,
+    /** Opens a vault note by vault-relative path (tapping its `urn:vault:note:` IRI). */
+    onOpenNote: ((String) -> Unit)? = null,
+    /** A tapped IRI that is neither defined in this view nor a note: the TTL viewer copies it. */
+    onIri: (String) -> Unit = {},
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
@@ -353,11 +362,21 @@ internal fun androidx.compose.foundation.layout.ColumnScope.TripleInspectorView(
         Text("No triples in this file's graph.", color = Muted, style = MaterialTheme.typography.bodyMedium)
         return
     }
-    // Turtle-like text, the same as the Copy button output; selectable for copying parts.
+    // The same Turtle text as the Copy button, shown with the clickable TTL viewer used for .ttl files: grouped by
+    // subject, tapping an IRI jumps to its definition in this view, a note IRI opens that note, anything else is copied.
     val ttl = remember(result) { TripleInspector.turtle(result.triples) }
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
-        SelectionContainer {
-            Text(ttl, color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        }
+    Text(
+        "Tap an IRI to jump to its definition here or open its note; other IRIs are copied.",
+        color = Muted, style = MaterialTheme.typography.labelSmall,
+    )
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+        TtlNote(
+            source = ttl,
+            raw = false,
+            onIri = { iri ->
+                val note = TripleInspector.notePathOf(iri)
+                if (note != null && onOpenNote != null) onOpenNote(note) else onIri(iri)
+            },
+        )
     }
 }

@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToNode
@@ -233,5 +235,55 @@ class GraphScreenTest {
         assertTrue(GraphNav.consumeReturn())
         assertFalse(GraphNav.consumeReturn()) // consumed once
         GraphNav.hide()
+    }
+
+    @Test fun inspectorShowsClickableTtlViewAndOpensLinkedNotes() {
+        val opened = mutableListOf<String>()
+        val copied = mutableListOf<String>()
+        val v = "https://pawelkat.github.io/vault-ontology/ns#"
+        val s = "urn:vault:note:Notes/foo.md"
+        val r = TripleInspectResult(
+            path = "Notes/foo.md", graphIri = "urn:vault:file:Notes/foo.md",
+            triples = listOf(
+                GraphTriple(s, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", v + "Note"),
+                GraphTriple(s, v + "linksTo", "urn:vault:note:Inventory/My%20Tower.md"),
+                GraphTriple(s, v + "stableId", "https://pawelkat.github.io/vault-ontology/id/towerx"),
+            ),
+            elapsedMs = 1.0,
+        )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface {
+                    Column {
+                        TripleInspectorView(
+                            r.path, r, {}, null, { copied += it },
+                            onOpenNote = { opened += it },
+                            onIri = { copied += it },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("linksTo", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // Rendered by the existing grouped TTL viewer.
+        compose.onNodeWithText("Prefixes").assertExists()
+        // The note IRI is not a subject here, so tapping it opens that note (decoded path).
+        compose.onNodeWithText("<urn:vault:note:Inventory/My%20Tower.md>").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(6f, height / 2f))
+        }
+        assertEquals(listOf("Inventory/My Tower.md"), opened)
+        // Object texts are weighted to fill their column, so tap near the start of the glyphs.
+        // vid:towerx is not a note and not defined here: copied, like the TTL viewer.
+        compose.onNodeWithText("vid:towerx").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(6f, height / 2f))
+        }
+        assertEquals(listOf("https://pawelkat.github.io/vault-ontology/id/towerx"), copied)
+        compose.onNodeWithText("vault:Note").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(6f, height / 2f))
+        }
+        assertEquals("https://pawelkat.github.io/vault-ontology/ns#Note", copied.last())
+        // Copy still copies the Turtle text.
+        compose.onNodeWithText("Copy").performClick()
+        assertEquals(TripleInspector.copyText(r), copied.last())
     }
 }

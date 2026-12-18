@@ -237,7 +237,7 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
             }
         }
         if (showTriples && com.vaulthome.app.BuildConfig.DEBUG) {
-            NoteTriplesPanel(path = path, onBack = { showTriples = false })
+            NoteTriplesPanel(path = path, onBack = { showTriples = false }, onOpenNote = { note -> if (note == path) showTriples = false else onOpenNote(note) })
             return@SearchScaffold
         }
         Box(
@@ -357,7 +357,7 @@ private fun NoteTriplesLink(path: String, selected: Boolean, onClick: () -> Unit
 
 /** The triples of [path]'s named graph inside the note view; Back returns to the note. */
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.NoteTriplesPanel(path: String, onBack: () -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.NoteTriplesPanel(path: String, onBack: () -> Unit, onOpenNote: (String) -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val model = (context.applicationContext as VaultHomeApp).graph.vaultGraph
@@ -370,6 +370,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.NoteTriplesPanel(path
         onBack = onBack,
         onOpenFile = null,
         onCopy = { clipboard.setText(AnnotatedString(it)) },
+        onOpenNote = onOpenNote,
+        onIri = { iri ->
+            clipboard.setText(AnnotatedString(iri))
+            Toast.makeText(context, "Copied IRI", Toast.LENGTH_SHORT).show()
+        },
     )
     Text("Triples of this file in the vault graph (read-only)", color = PageMuted, style = MaterialTheme.typography.labelSmall)
 }

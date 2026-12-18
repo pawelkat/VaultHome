@@ -156,4 +156,28 @@ object TripleInspector {
     /** What the Copy button puts on the clipboard: comments with the path and graph, then the Turtle-like text. */
     fun copyText(r: TripleInspectResult): String =
         "# ${r.path}\n# ${r.graphIri}\n" + turtle(r.triples) + "\n"
+
+    const val NOTE_IRI_PREFIX = "urn:vault:note:"
+
+    /**
+     * Vault-relative path of a note IRI `urn:vault:note:<encoded path>` (vault-graph's path-based note IRI,
+     * percent-encoded like [encodePath]); null for any other IRI.
+     */
+    fun notePathOf(iri: String): String? {
+        if (!iri.startsWith(NOTE_IRI_PREFIX) || iri.length == NOTE_IRI_PREFIX.length) return null
+        val enc = iri.substring(NOTE_IRI_PREFIX.length)
+        val bytes = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < enc.length) {
+            val c = enc[i]
+            if (c == '%' && i + 2 < enc.length) {
+                val v = enc.substring(i + 1, i + 3).toIntOrNull(16)
+                if (v != null) { bytes.write(v); i += 3; continue }
+            }
+            val cp = enc.substring(i, enc.offsetByCodePoints(i, 1))
+            bytes.write(cp.toByteArray(Charsets.UTF_8))
+            i += cp.length
+        }
+        return bytes.toByteArray().toString(Charsets.UTF_8)
+    }
 }
