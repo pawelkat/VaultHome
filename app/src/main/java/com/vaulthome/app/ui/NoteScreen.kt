@@ -1,4 +1,6 @@
 package com.vaulthome.app.ui
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -58,6 +60,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import com.vaulthome.app.graph.VaultGraphSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -139,7 +143,9 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
     canGoBack: Boolean, notice: String?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
     topBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)?,
     viewingOpenedFile: Boolean = false) {
-    BackHandler(onBack = onBack)
+    var showTriples by rememberSaveable(path) { mutableStateOf(false) }
+    // Back leaves the triples view first, then the note.
+    BackHandler(onBack = { if (showTriples) showTriples = false else onBack() })
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -191,7 +197,10 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
     }
     SearchScaffold(viewModel = viewModel, onOpen = { if (it != path) onOpenNote(it) }, actions = actions, topBar = topBar, viewingOpenedFile = viewingOpenedFile) {
         IndexStatusLine(viewModel)
-        Text(path, color = PageInk, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { contentDescription = "Note path" })
+        // Selectable so the path can be long-pressed and copied.
+        SelectionContainer {
+            Text(path, color = PageInk, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { contentDescription = "Note path" })
+        }
         if (notice != null) {
             Text(notice, color = PageMuted, style = MaterialTheme.typography.bodySmall)
         }
@@ -201,11 +210,15 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (canGoBack) BackArrow(onBack)
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { raw = false }) {
+            // Debug builds: triple count of this file's graph, opens the triples view (next to rendered / raw).
+            if (com.vaulthome.app.BuildConfig.DEBUG && VaultGraphSync.kindOf(path) != null) {
+                NoteTriplesLink(path = path, selected = showTriples, onClick = { showTriples = !showTriples })
+            }
+            IconButton(onClick = { showTriples = false; raw = false }) {
                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = if (isTtl) "Show grouped" else "Show rendered",
                     tint = if (!raw) IconOn else IconOff, modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = { raw = true }, modifier = Modifier.semantics { contentDescription = "Show raw" }) {
+            IconButton(onClick = { showTriples = false; raw = true }, modifier = Modifier.semantics { contentDescription = "Show raw" }) {
                 Text("</>", color = if (raw) IconOn else IconOff, fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.labelMedium)
             }
@@ -222,6 +235,10 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
                 Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Open in Obsidian",
                     tint = IconOff, modifier = Modifier.size(20.dp))
             }
+        }
+        if (showTriples && com.vaulthome.app.BuildConfig.DEBUG) {
+            NoteTriplesPanel(path = path, onBack = { showTriples = false }, onOpenNote = { note -> if (note == path) showTriples = false else onOpenNote(note) })
+            return@SearchScaffold
         }
         Box(
             modifier = Modifier
@@ -304,4 +321,60 @@ fun BackArrow(onBack: () -> Unit, modifier: Modifier = Modifier) {
             tint = Color(0xFFB0B0B0), modifier = Modifier.size(22.dp),
         )
     }
+}
+
+/**
+ * The triple count of [path]'s named graph as an underlined link, shown next to the rendered / raw toggles
+ * (debug builds only). Tapping toggles the triples view.
+ */
+@Composable
+private fun NoteTriplesLink(path: String, selected: Boolean, onClick: () -> Unit) {
+    val model = (LocalContext.current.applicationContext as VaultHomeApp).graph.vaultGraph
+    val graphState by model.state.collectAsStateWithLifecycle()
+    var count by remember(path) { mutableStateOf<Int?>(null) }
+    var failed by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path, graphState.result) {
+        val r = model.inspect(path)
+        failed = r.error != null
+        count = if (r.error == null) r.triples.size else null
+    }
+    val label = when {
+        failed -> "triples"
+        count == null -> "… triples"
+        else -> "${"%,d".format(count)} triple${if (count == 1) "" else "s"}"
+    }
+    Text(
+        label,
+        color = if (selected) IconOn else Color(0xFF8AB4F8),
+        style = MaterialTheme.typography.labelLarge.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
+            .semantics { contentDescription = "Show triples" },
+    )
+}
+
+/** The triples of [path]'s named graph inside the note view; Back returns to the note. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.NoteTriplesPanel(path: String, onBack: () -> Unit, onOpenNote: (String) -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val model = (context.applicationContext as VaultHomeApp).graph.vaultGraph
+    val graphState by model.state.collectAsStateWithLifecycle()
+    var result by remember(path) { mutableStateOf<com.vaulthome.app.graph.TripleInspectResult?>(null) }
+    LaunchedEffect(path, graphState.result) { result = model.inspect(path) }
+    TripleInspectorView(
+        path = path,
+        result = result,
+        onBack = onBack,
+        onOpenFile = null,
+        onCopy = { clipboard.setText(AnnotatedString(it)) },
+        onOpenNote = onOpenNote,
+        onIri = { iri ->
+            clipboard.setText(AnnotatedString(iri))
+            Toast.makeText(context, "Copied IRI", Toast.LENGTH_SHORT).show()
+        },
+    )
+    Text("Triples of this file in the vault graph (read-only)", color = PageMuted, style = MaterialTheme.typography.labelSmall)
 }

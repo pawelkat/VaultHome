@@ -752,6 +752,26 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -775,13 +795,21 @@ fun uniffi_vault_graph_checksum_func_graph_has_rocksdb(
 ): Short
 fun uniffi_vault_graph_checksum_func_graph_oxigraph_version(
 ): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_cached_question(
+): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_definition_of(
 ): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_file_hash(
+): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_file_triple_count(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_link_mismatches(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_load_dir(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_load_file(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_load_note(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_load_turtle(
 ): Short
@@ -791,7 +819,19 @@ fun uniffi_vault_graph_checksum_method_vaultgraph_process_rss_kb(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_query(
 ): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_query_limited(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_remember_question(
+): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_remove_file(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_replace_tag_suggestions(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_resolve_links(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_restore(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_snapshot(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_synthesize_events(
 ): Short
@@ -862,13 +902,21 @@ fun uniffi_vault_graph_fn_constructor_vaultgraph_new_in_memory(uniffi_out_err: U
 ): Pointer
 fun uniffi_vault_graph_fn_constructor_vaultgraph_open_on_disk(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Pointer
+fun uniffi_vault_graph_fn_method_vaultgraph_cached_question(`ptr`: Pointer,`question`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_definition_of(`ptr`: Pointer,`iri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_file_hash(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_file_triple_count(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+fun uniffi_vault_graph_fn_method_vaultgraph_link_mismatches(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_load_dir(`ptr`: Pointer,`dir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_load_file(`ptr`: Pointer,`path`: RustBuffer.ByValue,`ttl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_load_note(`ptr`: Pointer,`path`: RustBuffer.ByValue,`markdown`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_load_turtle(`ptr`: Pointer,`name`: RustBuffer.ByValue,`ttl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -878,8 +926,20 @@ fun uniffi_vault_graph_fn_method_vaultgraph_process_rss_kb(`ptr`: Pointer,uniffi
 ): Long
 fun uniffi_vault_graph_fn_method_vaultgraph_query(`ptr`: Pointer,`sparql`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_query_limited(`ptr`: Pointer,`sparql`: RustBuffer.ByValue,`maxRows`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_remember_question(`ptr`: Pointer,`question`: RustBuffer.ByValue,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_vault_graph_fn_method_vaultgraph_remove_file(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+fun uniffi_vault_graph_fn_method_vaultgraph_replace_tag_suggestions(`ptr`: Pointer,`items`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+fun uniffi_vault_graph_fn_method_vaultgraph_resolve_links(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_vault_graph_fn_method_vaultgraph_restore(`ptr`: Pointer,`snap`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_vault_graph_fn_method_vaultgraph_snapshot(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_synthesize_events(`ptr`: Pointer,`n`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_triple_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -1034,16 +1094,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_vault_graph_checksum_func_graph_oxigraph_version() != 16705.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_cached_question() != 44701.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_definition_of() != 9276.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_file_hash() != 49043.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_file_triple_count() != 12054.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_link_mismatches() != 15302.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_dir() != 48339.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_file() != 44331.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_note() != 26915.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_turtle() != 35600.toShort()) {
@@ -1055,10 +1127,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_process_rss_kb() != 14656.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_query() != 21751.toShort()) {
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_query() != 5023.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_query_limited() != 17694.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_remember_question() != 63784.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_remove_file() != 56521.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_replace_tag_suggestions() != 13995.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_resolve_links() != 48582.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_restore() != 47488.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_snapshot() != 45140.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_synthesize_events() != 50070.toShort()) {
@@ -1473,14 +1563,29 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
 public interface VaultGraphInterface {
     
     /**
+     * JSON previously remembered for this question, if any.
+     */
+    fun `cachedQuestion`(`question`: kotlin.String): kotlin.String?
+    
+    /**
      * Everything stated about `iri` as subject, with the file (graph) each statement came from.
      */
     fun `definitionOf`(`iri`: kotlin.String): QueryRows
     
     /**
+     * sha256 of the bytes last loaded for `path`, if any.
+     */
+    fun `fileHash`(`path`: kotlin.String): kotlin.String?
+    
+    /**
      * Triples in one file's graph (0 when not loaded).
      */
     fun `fileTripleCount`(`path`: kotlin.String): kotlin.ULong
+    
+    /**
+     * Link / id problems found by the last [`VaultGraph::resolve_links`] (empty before it).
+     */
+    fun `linkMismatches`(): List<LinkMismatch>
     
     /**
      * Load every `*.ttl` directly inside `dir` (host path); parse errors are collected per file.
@@ -1496,6 +1601,11 @@ public interface VaultGraphInterface {
      * file never leaves stale triples. An empty document still registers the (empty) graph.
      */
     fun `loadFile`(`path`: kotlin.String, `ttl`: kotlin.String): FileLoadReport
+    
+    /**
+     * Map one markdown note into its named graph (frontmatter, links, tags, folder, dates).
+     */
+    fun `loadNote`(`path`: kotlin.String, `markdown`: kotlin.String): FileLoadReport
     
     /**
      * Load one Turtle document (Android path: Kotlin reads the SAF file, passes the text).
@@ -1514,14 +1624,51 @@ public interface VaultGraphInterface {
     fun `processRssKb`(): kotlin.ULong
     
     /**
-     * Run any SPARQL 1.1 query (SELECT / ASK / CONSTRUCT / DESCRIBE-less).
+     * Run any SPARQL 1.1 query (SELECT / ASK / CONSTRUCT). At most 10_000 rows.
      */
     fun `query`(`sparql`: kotlin.String): QueryRows
+    
+    /**
+     * Like [`query`](Self::query), but stops after `max_rows` (capped at 10_000).
+     */
+    fun `queryLimited`(`sparql`: kotlin.String, `maxRows`: kotlin.UInt): QueryRows
+    
+    /**
+     * Remember a question that compiled. At most 32, newest kept.
+     */
+    fun `rememberQuestion`(`question`: kotlin.String, `json`: kotlin.String)
     
     /**
      * Drop a file's graph. Returns how many triples it held (0 if it was not loaded).
      */
     fun `removeFile`(`path`: kotlin.String): kotlin.ULong
+    
+    /**
+     * Replace the suggestion graph. Asserted note graphs are not touched.
+     */
+    fun `replaceTagSuggestions`(`items`: List<TagSuggestion>): kotlin.ULong
+    
+    /**
+     * Resolve wikilinks and stable ids across all loaded files (Step 1a).
+     *
+     * Rebuilds the named graph [`RESOLVED_GRAPH`] from scratch: body and frontmatter
+     * wikilinks are resolved to the target note (`vault:linksTo` the note, and its stable
+     * id from `iri:` or from an instance's `vault:vaultNote`), frontmatter relations
+     * `vault:<key>` gain the resolved note and the id written beside the link, and an id
+     * is used when the link no longer resolves. Load order does not matter. Problems are
+     * reported, never fatal; see [`VaultGraph::link_mismatches`].
+     */
+    fun `resolveLinks`(): ResolveReport
+    
+    /**
+     * Replace the store with a snapshot. On a bad N-Quads payload the store is left empty.
+     */
+    fun `restore`(`snap`: GraphSnapshot)
+    
+    /**
+     * N-Quads of every graph, plus the path/sha256 manifest.
+     */
+    fun `snapshot`(): GraphSnapshot
     
     /**
      * Insert `n` synthetic dated events (`vault:at` as xsd:dateTime, one every 15 minutes from
@@ -1625,6 +1772,21 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
 
     
     /**
+     * JSON previously remembered for this question, if any.
+     */override fun `cachedQuestion`(`question`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_cached_question(
+        it, FfiConverterString.lower(`question`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Everything stated about `iri` as subject, with the file (graph) each statement came from.
      */
     @Throws(GraphException::class)override fun `definitionOf`(`iri`: kotlin.String): QueryRows {
@@ -1641,6 +1803,21 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
 
     
     /**
+     * sha256 of the bytes last loaded for `path`, if any.
+     */override fun `fileHash`(`path`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_file_hash(
+        it, FfiConverterString.lower(`path`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Triples in one file's graph (0 when not loaded).
      */
     @Throws(GraphException::class)override fun `fileTripleCount`(`path`: kotlin.String): kotlin.ULong {
@@ -1649,6 +1826,21 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
     uniffiRustCallWithError(GraphException) { _status ->
     UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_file_triple_count(
         it, FfiConverterString.lower(`path`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Link / id problems found by the last [`VaultGraph::resolve_links`] (empty before it).
+     */override fun `linkMismatches`(): List<LinkMismatch> {
+            return FfiConverterSequenceTypeLinkMismatch.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_link_mismatches(
+        it, _status)
 }
     }
     )
@@ -1686,6 +1878,22 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
     uniffiRustCallWithError(GraphException) { _status ->
     UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_load_file(
         it, FfiConverterString.lower(`path`),FfiConverterString.lower(`ttl`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Map one markdown note into its named graph (frontmatter, links, tags, folder, dates).
+     */
+    @Throws(GraphException::class)override fun `loadNote`(`path`: kotlin.String, `markdown`: kotlin.String): FileLoadReport {
+            return FfiConverterTypeFileLoadReport.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_load_note(
+        it, FfiConverterString.lower(`path`),FfiConverterString.lower(`markdown`),_status)
 }
     }
     )
@@ -1742,7 +1950,7 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
 
     
     /**
-     * Run any SPARQL 1.1 query (SELECT / ASK / CONSTRUCT / DESCRIBE-less).
+     * Run any SPARQL 1.1 query (SELECT / ASK / CONSTRUCT). At most 10_000 rows.
      */
     @Throws(GraphException::class)override fun `query`(`sparql`: kotlin.String): QueryRows {
             return FfiConverterTypeQueryRows.lift(
@@ -1758,6 +1966,36 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
 
     
     /**
+     * Like [`query`](Self::query), but stops after `max_rows` (capped at 10_000).
+     */
+    @Throws(GraphException::class)override fun `queryLimited`(`sparql`: kotlin.String, `maxRows`: kotlin.UInt): QueryRows {
+            return FfiConverterTypeQueryRows.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_query_limited(
+        it, FfiConverterString.lower(`sparql`),FfiConverterUInt.lower(`maxRows`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Remember a question that compiled. At most 32, newest kept.
+     */override fun `rememberQuestion`(`question`: kotlin.String, `json`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_remember_question(
+        it, FfiConverterString.lower(`question`),FfiConverterString.lower(`json`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Drop a file's graph. Returns how many triples it held (0 if it was not loaded).
      */
     @Throws(GraphException::class)override fun `removeFile`(`path`: kotlin.String): kotlin.ULong {
@@ -1766,6 +2004,76 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
     uniffiRustCallWithError(GraphException) { _status ->
     UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_remove_file(
         it, FfiConverterString.lower(`path`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Replace the suggestion graph. Asserted note graphs are not touched.
+     */
+    @Throws(GraphException::class)override fun `replaceTagSuggestions`(`items`: List<TagSuggestion>): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_replace_tag_suggestions(
+        it, FfiConverterSequenceTypeTagSuggestion.lower(`items`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Resolve wikilinks and stable ids across all loaded files (Step 1a).
+     *
+     * Rebuilds the named graph [`RESOLVED_GRAPH`] from scratch: body and frontmatter
+     * wikilinks are resolved to the target note (`vault:linksTo` the note, and its stable
+     * id from `iri:` or from an instance's `vault:vaultNote`), frontmatter relations
+     * `vault:<key>` gain the resolved note and the id written beside the link, and an id
+     * is used when the link no longer resolves. Load order does not matter. Problems are
+     * reported, never fatal; see [`VaultGraph::link_mismatches`].
+     */
+    @Throws(GraphException::class)override fun `resolveLinks`(): ResolveReport {
+            return FfiConverterTypeResolveReport.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_resolve_links(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Replace the store with a snapshot. On a bad N-Quads payload the store is left empty.
+     */
+    @Throws(GraphException::class)override fun `restore`(`snap`: GraphSnapshot)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_restore(
+        it, FfiConverterTypeGraphSnapshot.lower(`snap`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * N-Quads of every graph, plus the path/sha256 manifest.
+     */
+    @Throws(GraphException::class)override fun `snapshot`(): GraphSnapshot {
+            return FfiConverterTypeGraphSnapshot.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_snapshot(
+        it, _status)
 }
     }
     )
@@ -2010,6 +2318,97 @@ public object FfiConverterTypeFileLoadReport: FfiConverterRustBuffer<FileLoadRep
 
 
 /**
+ * N-Quads dump plus `path<TAB>sha256` lines for the files that produced it.
+ */
+data class GraphSnapshot (
+    var `manifest`: kotlin.String, 
+    var `nquads`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGraphSnapshot: FfiConverterRustBuffer<GraphSnapshot> {
+    override fun read(buf: ByteBuffer): GraphSnapshot {
+        return GraphSnapshot(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GraphSnapshot) = (
+            FfiConverterString.allocationSize(value.`manifest`) +
+            FfiConverterString.allocationSize(value.`nquads`)
+    )
+
+    override fun write(value: GraphSnapshot, buf: ByteBuffer) {
+            FfiConverterString.write(value.`manifest`, buf)
+            FfiConverterString.write(value.`nquads`, buf)
+    }
+}
+
+
+
+/**
+ * One problem found while reading ids or resolving links. Never fails a load.
+ */
+data class LinkMismatch (
+    /**
+     * Vault-relative path of the note the problem is in.
+     */
+    var `path`: kotlin.String, 
+    /**
+     * Frontmatter key (`host`, `projects`, `iri`), or `linksTo` for a body wikilink.
+     */
+    var `key`: kotlin.String, 
+    /**
+     * `link-id-mismatch`, `list-length-mismatch`, `unknown-prefix`, `malformed-id`,
+     * `ambiguous-link` or `duplicate-iri`.
+     */
+    var `kind`: kotlin.String, 
+    /**
+     * One-line explanation.
+     */
+    var `detail`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkMismatch: FfiConverterRustBuffer<LinkMismatch> {
+    override fun read(buf: ByteBuffer): LinkMismatch {
+        return LinkMismatch(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LinkMismatch) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: LinkMismatch, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`detail`, buf)
+    }
+}
+
+
+
+/**
  * Outcome of loading Turtle into the store.
  */
 data class LoadReport (
@@ -2100,6 +2499,105 @@ public object FfiConverterTypeQueryRows: FfiConverterRustBuffer<QueryRows> {
 
 
 
+/**
+ * Outcome of [`crate::VaultGraph::resolve_links`].
+ */
+data class ResolveReport (
+    /**
+     * Triples now in the resolved graph.
+     */
+    var `triples`: kotlin.ULong, 
+    /**
+     * Body and frontmatter wikilinks that resolved to a note.
+     */
+    var `resolvedLinks`: kotlin.ULong, 
+    /**
+     * Wikilinks that resolved to no note (left as written; an id beside them still applies).
+     */
+    var `unresolvedLinks`: kotlin.ULong, 
+    var `mismatches`: List<LinkMismatch>, 
+    var `elapsedMs`: kotlin.Double
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeResolveReport: FfiConverterRustBuffer<ResolveReport> {
+    override fun read(buf: ByteBuffer): ResolveReport {
+        return ResolveReport(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceTypeLinkMismatch.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ResolveReport) = (
+            FfiConverterULong.allocationSize(value.`triples`) +
+            FfiConverterULong.allocationSize(value.`resolvedLinks`) +
+            FfiConverterULong.allocationSize(value.`unresolvedLinks`) +
+            FfiConverterSequenceTypeLinkMismatch.allocationSize(value.`mismatches`) +
+            FfiConverterDouble.allocationSize(value.`elapsedMs`)
+    )
+
+    override fun write(value: ResolveReport, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`triples`, buf)
+            FfiConverterULong.write(value.`resolvedLinks`, buf)
+            FfiConverterULong.write(value.`unresolvedLinks`, buf)
+            FfiConverterSequenceTypeLinkMismatch.write(value.`mismatches`, buf)
+            FfiConverterDouble.write(value.`elapsedMs`, buf)
+    }
+}
+
+
+
+/**
+ * One Gemma (or other) tag suggestion. Stored only in [`SUGGESTED_GRAPH`].
+ */
+data class TagSuggestion (
+    var `tag`: kotlin.String, 
+    var `targetIri`: kotlin.String, 
+    var `score`: kotlin.Double, 
+    var `suggestedBy`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTagSuggestion: FfiConverterRustBuffer<TagSuggestion> {
+    override fun read(buf: ByteBuffer): TagSuggestion {
+        return TagSuggestion(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TagSuggestion) = (
+            FfiConverterString.allocationSize(value.`tag`) +
+            FfiConverterString.allocationSize(value.`targetIri`) +
+            FfiConverterDouble.allocationSize(value.`score`) +
+            FfiConverterString.allocationSize(value.`suggestedBy`)
+    )
+
+    override fun write(value: TagSuggestion, buf: ByteBuffer) {
+            FfiConverterString.write(value.`tag`, buf)
+            FfiConverterString.write(value.`targetIri`, buf)
+            FfiConverterDouble.write(value.`score`, buf)
+            FfiConverterString.write(value.`suggestedBy`, buf)
+    }
+}
+
+
+
 
 
 sealed class GraphException: kotlin.Exception() {
@@ -2155,6 +2653,38 @@ public object FfiConverterTypeGraphError : FfiConverterRustBuffer<GraphException
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
+    override fun read(buf: ByteBuffer): kotlin.String? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterString.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.String?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterString.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.String?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterString.write(value, buf)
+        }
+    }
 }
 
 
@@ -2237,6 +2767,62 @@ public object FfiConverterSequenceTypeFileInfo: FfiConverterRustBuffer<List<File
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFileInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLinkMismatch: FfiConverterRustBuffer<List<LinkMismatch>> {
+    override fun read(buf: ByteBuffer): List<LinkMismatch> {
+        val len = buf.getInt()
+        return List<LinkMismatch>(len) {
+            FfiConverterTypeLinkMismatch.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LinkMismatch>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLinkMismatch.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LinkMismatch>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLinkMismatch.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTagSuggestion: FfiConverterRustBuffer<List<TagSuggestion>> {
+    override fun read(buf: ByteBuffer): List<TagSuggestion> {
+        val len = buf.getInt()
+        return List<TagSuggestion>(len) {
+            FfiConverterTypeTagSuggestion.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TagSuggestion>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTagSuggestion.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TagSuggestion>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTagSuggestion.write(it, buf)
         }
     }
 }

@@ -1,4 +1,6 @@
 package com.vaulthome.app
+import kotlinx.coroutines.launch
+
 
 import android.app.Application
 import android.app.NotificationChannel
@@ -44,6 +46,24 @@ class AppGraph(app: Application) {
         },
         provider = com.vaulthome.app.graph.GraphBackendFactory.provider(app),
     )
+    /**
+     * Vault graph (Step 3 + Step 1a, debug builds): `.ttl` and Markdown notes in the in-memory Oxigraph store,
+     * with link resolution. The N-Quads snapshot lives in the app cache, outside the vault.
+     */
+    val vaultGraph = com.vaulthome.app.graph.VaultGraphModel(
+        sync = com.vaulthome.app.graph.VaultGraphSync(
+            scan = {
+                reader.scanGraphFiles().mapNotNull { f ->
+                    com.vaulthome.app.graph.VaultGraphSync.kindOf(f.relativePath)?.let { kind ->
+                        com.vaulthome.app.graph.GraphSource(f.relativePath, kind, f.mtime) { reader.readText(f.uri) }
+                    }
+                }
+            },
+            provider = com.vaulthome.app.graph.GraphBackendFactory.vaultProvider(app),
+            snapshotFile = java.io.File(java.io.File(app.cacheDir, com.vaulthome.app.graph.VaultGraphSync.DIR), com.vaulthome.app.graph.VaultGraphSync.FILE),
+        ),
+        label = { com.vaulthome.app.graph.OxigraphBackend.labelOrNull() },
+    )
     val embedder = Embedder(models)
     val database = VaultIndexDatabase.create(app)
     val tags = com.vaulthome.app.index.TagIndex(java.io.File(app.filesDir, "tags.tsv"))
@@ -56,6 +76,8 @@ class AppGraph(app: Application) {
         embedder = embedder,
         status = status,
         tags = tags,
+        // Graph before embedding: every index pass first brings the vault graph up to date (never fails the index).
+        beforeIndex = { if (store.hasReadAccess() && com.vaulthome.app.BuildConfig.DEBUG) vaultGraph.syncInBackground() },
     )
     /**
      * Primary index trigger: the vault-events sync applied notes (note events under vault/notes, live or catch-up) ->
@@ -104,6 +126,12 @@ class AppGraph(app: Application) {
 
     init {
         // Ask providers graph: bundled ontology instances (static named graphs); Oxigraph in debug builds.
+        // Startup: restore the graph snapshot and catch up with the vault in the background (debug builds only).
+        if (com.vaulthome.app.BuildConfig.DEBUG && store.hasReadAccess()) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                vaultGraph.syncInBackground()
+            }
+        }
         runCatching {
             val open: (String) -> String = { p -> app.assets.open(p).use { it.readBytes().toString(Charsets.UTF_8) } }
             com.vaulthome.app.ask.AskProviderGraph.instances = com.vaulthome.app.zorg.ZorgOntologyAssets.askInstances(open)
