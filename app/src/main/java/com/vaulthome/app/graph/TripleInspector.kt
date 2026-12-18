@@ -16,7 +16,7 @@ data class TripleInspectResult(
 
 /**
  * Triple inspector: the triples of one file's named graph `urn:vault:file:<encoded path>`.
- * The path encoding mirrors vault-graph's `encode_path`: UTF-8 bytes outside `[A-Za-z0-9-._~/:]` are
+ * The path encoding mirrors vault-graph's `encode_path`: UTF-8 bytes outside `[A-Za-z0-9-._~/:]\` are
  * percent-encoded (`%XX`, upper-case hex), so spaces, umlauts, `#`, `?` etc. give the exact graph IRI.
  */
 object TripleInspector {
@@ -51,24 +51,109 @@ object TripleInspector {
         }
     }
 
+    /**
+     * Prefixes shortened in the Turtle output. The namespaces are the ones declared with `@prefix` in the
+     * vault-ontology files (VaultHome assets and test resources), plus `tag:` from vault-graph's fixed CURIE
+     * prefix map (`resolve.rs`).
+     */
+    val PREFIXES: List<Pair<String, String>> = listOf(
+        "vault" to "https://pawelkat.github.io/vault-ontology/ns#",
+        "vid" to "https://pawelkat.github.io/vault-ontology/id/",
+        "tag" to "https://pawelkat.github.io/vault-ontology/tag/",
+        "zorg" to "https://pawelkat.github.io/vault-ontology/zorg#",
+        "vshape" to "https://pawelkat.github.io/vault-ontology/shapes#",
+        "rdf" to "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "rdfs" to "http://www.w3.org/2000/01/rdf-schema#",
+        "owl" to "http://www.w3.org/2002/07/owl#",
+        "skos" to "http://www.w3.org/2004/02/skos/core#",
+        "xsd" to "http://www.w3.org/2001/XMLSchema#",
+        "sh" to "http://www.w3.org/ns/shacl#",
+        "dcterms" to "http://purl.org/dc/terms/",
+        "saref" to "https://saref.etsi.org/core/",
+    )
+
+    const val RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+
+    /** A prefixed-name local part that needs no escaping: letters, digits, `_`, `-`, inner `.`. */
+    private val SIMPLE_LOCAL = Regex("^[A-Za-z0-9_](?:[A-Za-z0-9_.\\-]*[A-Za-z0-9_\\-])?$")
+
     private fun isBlank(t: String) = t.startsWith("_:")
     private fun looksLikeIri(t: String) = !isBlank(t) && Regex("^[A-Za-z][A-Za-z0-9+.\\-]*:").containsMatchIn(t)
 
-    private fun term(t: String, allowLiteral: Boolean): String = when {
+    /** `prefix:local` if [iri] is in a known namespace with a simple local part, else null. */
+    fun prefixed(iri: String): Pair<String, String>? {
+        for ((p, ns) in PREFIXES) {
+            if (!iri.startsWith(ns) || iri.length == ns.length) continue
+            val local = iri.substring(ns.length)
+            if (SIMPLE_LOCAL.matches(local)) return p to "$p:$local"
+        }
+        return null
+    }
+
+    private fun iriTerm(iri: String, used: MutableSet<String>): String {
+        val p = prefixed(iri) ?: return "<$iri>"
+        used += p.first
+        return p.second
+    }
+
+    private fun escapeLiteral(s: String): String = buildString {
+        for (c in s) when (c) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> append(c)
+        }
+    }
+
+    private fun subjectTerm(t: String, used: MutableSet<String>): String = when {
         isBlank(t) -> t
-        looksLikeIri(t) -> "<$t>"
-        allowLiteral -> "\"" + t.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
-        else -> t
+        looksLikeIri(t) -> iriTerm(t, used)
+        else -> "<$t>"
+    }
+
+    private fun predicateTerm(t: String, used: MutableSet<String>): String =
+        if (t == RDF_TYPE) "a" else subjectTerm(t, used)
+
+    private fun objectTerm(t: String, used: MutableSet<String>): String = when {
+        isBlank(t) -> t
+        looksLikeIri(t) -> iriTerm(t, used)
+        else -> "\"" + escapeLiteral(t) + "\""
     }
 
     /**
-     * One line per triple: `<s> <p> "o" .` Objects that are not IRIs or blank nodes are written as quoted
-     * literals. vault-graph returns literal values without their datatype or language tag, so these lines are
-     * N-Triples-like, not always exact N-Triples.
+     * Turtle-like text: `@prefix` lines for the prefixes actually used, then one block per subject (subjects in
+     * order), with `a` (rdf:type) first, predicates grouped with `;` and their objects with `,`.
+     *
+     * vault-graph returns literal values without datatype or language tag, and returns IRIs without brackets, so an
+     * object that looks like an IRI (`scheme:...`) is written as an IRI and anything else as a quoted literal.
      */
-    fun lines(triples: List<GraphTriple>): String =
-        triples.joinToString("\n") { "${term(it.subject, false)} ${term(it.predicate, false)} ${term(it.obj, true)} ." }
+    fun turtle(triples: List<GraphTriple>): String {
+        if (triples.isEmpty()) return ""
+        val used = sortedSetOf<String>()
+        val bySubject = LinkedHashMap<String, LinkedHashMap<String, MutableList<String>>>()
+        for (t in triples.sortedWith(compareBy({ it.subject }, { it.predicate != RDF_TYPE }, { it.predicate }, { it.obj }))) {
+            val preds = bySubject.getOrPut(t.subject) { LinkedHashMap() }
+            val objs = preds.getOrPut(t.predicate) { mutableListOf() }
+            if (t.obj !in objs) objs += t.obj
+        }
+        val body = StringBuilder()
+        for ((subject, preds) in bySubject) {
+            body.append(subjectTerm(subject, used)).append('\n')
+            val lines = preds.map { (p, objs) ->
+                "    " + predicateTerm(p, used) + " " + objs.joinToString(", ") { objectTerm(it, used) }
+            }
+            body.append(lines.joinToString(" ;\n")).append(" .\n")
+        }
+        val head = PREFIXES.filter { it.first in used }.joinToString("") { "@prefix ${it.first}: <${it.second}> .\n" }
+        return (if (head.isEmpty()) "" else head + "\n") + body.toString().trimEnd('\n')
+    }
 
+    /** Kept for callers of the old line format; same Turtle-like text as [turtle]. */
+    fun lines(triples: List<GraphTriple>): String = turtle(triples)
+
+    /** What the Copy button puts on the clipboard: comments with the path and graph, then the Turtle-like text. */
     fun copyText(r: TripleInspectResult): String =
-        "# ${r.path}\n# ${r.graphIri}\n" + lines(r.triples)
+        "# ${r.path}\n# ${r.graphIri}\n" + turtle(r.triples) + "\n"
 }

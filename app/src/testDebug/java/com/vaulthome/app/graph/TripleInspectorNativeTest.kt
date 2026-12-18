@@ -30,26 +30,94 @@ class TripleInspectorTest {
         )
     }
 
-    @Test fun copyLinesAreNTriplesLike() {
-        val text = TripleInspector.lines(
-            listOf(
-                GraphTriple("urn:vault:note:a", "urn:vault:linksTo", "urn:vault:note:b"),
-                GraphTriple("urn:vault:note:a", "https://pawelkat.github.io/vault-ontology/ns#title", "Quote \" and \\ slash"),
-                GraphTriple("_:b0", "urn:p", "_:b1"),
-            ),
-        )
-        assertEquals(
-            "<urn:vault:note:a> <urn:vault:linksTo> <urn:vault:note:b> .\n" +
-                "<urn:vault:note:a> <https://pawelkat.github.io/vault-ontology/ns#title> \"Quote \\\" and \\\\ slash\" .\n" +
-                "_:b0 <urn:p> _:b1 .",
-            text,
-        )
-    }
-
     @Test fun missingBackendIsReported() {
         val r = TripleInspector.inspect(null, "Notes/a.md")
         assertEquals("The graph is not loaded yet.", r.error)
         assertTrue(r.triples.isEmpty())
+    }
+
+    private val V = "https://pawelkat.github.io/vault-ontology/ns#"
+    private val TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+
+    @Test fun turtleEmitsOnlyUsedPrefixesAndGroupsBySubject() {
+        val s = "urn:vault:note:Notes/foo.md"
+        val text = TripleInspector.turtle(
+            listOf(
+                GraphTriple(s, V + "title", "foo"),
+                GraphTriple(s, TYPE, V + "Note"),
+                GraphTriple(s, V + "path", "Notes/foo.md"),
+                GraphTriple(s, TYPE, V + "GeneralNote"),
+                GraphTriple(s, V + "inFolder", "Notes"),
+            ),
+        )
+        assertEquals(
+            """
+            @prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+
+            <urn:vault:note:Notes/foo.md>
+                a vault:GeneralNote, vault:Note ;
+                vault:inFolder "Notes" ;
+                vault:path "Notes/foo.md" ;
+                vault:title "foo" .
+            """.trimIndent(),
+            text,
+        )
+        assertTrue("rdf prefix not used (a shorthand)", "@prefix rdf:" !in text)
+    }
+
+    @Test fun turtleSeparatesSubjectsAndKeepsBlankNodes() {
+        val text = TripleInspector.turtle(
+            listOf(
+                GraphTriple("_:b0", "urn:p", "_:b1"),
+                GraphTriple("https://pawelkat.github.io/vault-ontology/id/towerx", TYPE, "https://pawelkat.github.io/vault-ontology/zorg#Device"),
+                GraphTriple("https://pawelkat.github.io/vault-ontology/id/towerx", "http://www.w3.org/2000/01/rdf-schema#label", "TowerX"),
+            ),
+        )
+        assertEquals(
+            """
+            @prefix vid: <https://pawelkat.github.io/vault-ontology/id/> .
+            @prefix zorg: <https://pawelkat.github.io/vault-ontology/zorg#> .
+            @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+            _:b0
+                <urn:p> _:b1 .
+            vid:towerx
+                a zorg:Device ;
+                rdfs:label "TowerX" .
+            """.trimIndent(),
+            text,
+        )
+    }
+
+    @Test fun turtleKeepsFullIriWhenLocalNameIsNotSimple() {
+        assertEquals(null, TripleInspector.prefixed(V + "a b"))
+        assertEquals(null, TripleInspector.prefixed(V + "a/b"))
+        assertEquals(null, TripleInspector.prefixed(V + "ends."))
+        assertEquals(null, TripleInspector.prefixed(V))
+        assertEquals("vault:has_Tag-2.x" , TripleInspector.prefixed(V + "has_Tag-2.x")?.second)
+        val text = TripleInspector.turtle(
+            listOf(
+                GraphTriple("urn:vault:note:a", V + "linksTo", V + "weird local"),
+                GraphTriple("urn:vault:note:a", V + "tag", "https://pawelkat.github.io/vault-ontology/tag/kotlin"),
+            ),
+        )
+        assertTrue(text, "<" + V + "weird local>" in text)
+        assertTrue(text, "vault:linksTo" in text)
+        assertTrue(text, "tag:kotlin" in text)
+        assertTrue(text, "@prefix tag: <https://pawelkat.github.io/vault-ontology/tag/> ." in text)
+        // urn:vault:note: paths contain '/', so note IRIs are never shortened.
+        assertTrue(text, "<urn:vault:note:a>" in text)
+    }
+
+    @Test fun turtleEscapesLiterals() {
+        val value = "Quote \" and \\ slash\nnew\rline\ttab"
+        val text = TripleInspector.turtle(listOf(GraphTriple("urn:vault:note:a", V + "title", value)))
+        val expected = """vault:title "Quote \" and \\ slash\nnew\rline\ttab" ."""
+        assertTrue(text + "\n--expected--\n" + expected, expected in text)
+    }
+
+    @Test fun turtleOfNothingIsEmpty() {
+        assertEquals("", TripleInspector.turtle(emptyList()))
     }
 }
 

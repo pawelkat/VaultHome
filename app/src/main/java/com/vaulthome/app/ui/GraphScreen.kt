@@ -2,6 +2,8 @@ package com.vaulthome.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -351,16 +353,11 @@ internal fun androidx.compose.foundation.layout.ColumnScope.TripleInspectorView(
         Text("No triples in this file's graph.", color = Muted, style = MaterialTheme.typography.bodyMedium)
         return
     }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-        items(result.triples) { t ->
-            SelectionContainer {
-                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text(t.subject, color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                    Text("  ${t.predicate}", color = Link, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                    Text("  ${t.obj}", color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+    // Turtle-like text, the same as the Copy button output; selectable for copying parts.
+    val ttl = remember(result) { TripleInspector.turtle(result.triples) }
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+        SelectionContainer {
+            Text(ttl, color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
