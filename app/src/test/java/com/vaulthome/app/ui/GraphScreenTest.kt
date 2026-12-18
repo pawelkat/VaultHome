@@ -1,14 +1,24 @@
 package com.vaulthome.app.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
+import com.vaulthome.app.graph.GraphTriple
+import com.vaulthome.app.graph.TripleInspectResult
+import com.vaulthome.app.graph.TripleInspector
 import com.vaulthome.app.graph.GraphFileKind
 import com.vaulthome.app.graph.GraphFileRow
 import com.vaulthome.app.graph.GraphLinkMismatch
@@ -54,32 +64,118 @@ class GraphScreenTest {
         snapshotPath = "/cache/vault-graph/vault-graph.snapshot",
     )
 
-    private fun show(state: VaultGraphUiState, onOpen: (String) -> Unit = {}, onCopy: (String) -> Unit = {}, onRebuild: () -> Unit = {}) {
+    private fun show(state: VaultGraphUiState, onOpen: (String) -> Unit = {}, onCopy: (String) -> Unit = {}, onRebuild: () -> Unit = {}, onInspect: (String) -> Unit = {}) {
         compose.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) { Surface { androidx.compose.foundation.layout.Column { GraphBody(state, onOpen, onCopy, onRebuild) } } }
+            MaterialTheme(colorScheme = darkColorScheme()) { Surface { androidx.compose.foundation.layout.Column { GraphBody(state, onOpen, onCopy, onRebuild, onInspect) } } }
         }
     }
+
+    private fun scrollTo(text: String) = compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text))
 
     @Test fun showsSummaryStatsFilesAndMismatches() {
         show(VaultGraphUiState(result = result, backendLabel = "fake"))
         compose.onNodeWithText("1 .ttl · 1 .md · 134 triples").assertIsDisplayed()
         compose.onNodeWithText("Links: 7 resolved · 2 unresolved · 1 mismatch").assertIsDisplayed()
         compose.onNodeWithText("Start: restored from cache snapshot · 42 ms").assertIsDisplayed()
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Inventory/TowerX.md"))
+        scrollTo("Ontology/core.ttl")
         compose.onNodeWithText("Ontology/core.ttl").assertIsDisplayed()
+        scrollTo("Inventory/TowerX.md")
         compose.onNodeWithText("Inventory/TowerX.md").assertIsDisplayed()
+        scrollTo("Parser error at line 4 column 2: oops")
         compose.onNodeWithText("Parser error at line 4 column 2: oops").assertIsDisplayed()
+        scrollTo("link-id-mismatch · host")
         compose.onNodeWithText("link-id-mismatch · host").assertIsDisplayed()
     }
 
-    @Test fun tappingAFileOrMismatchOpensIt() {
+    @Test fun openLinksOpenTheFileOrMismatchNote() {
         val opened = mutableListOf<String>()
         show(VaultGraphUiState(result = result), onOpen = { opened += it })
-        compose.onNodeWithText("link-id-mismatch · host").performClick()
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
-        compose.onNodeWithText("Ontology/core.ttl").performClick()
-        compose.onNodeWithText("Inventory/TowerX.md").performClick()
+        for (path in listOf("Notes/Copy.md", "Ontology/core.ttl", "Inventory/TowerX.md")) {
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("open:$path"))
+            compose.onNodeWithTag("open:$path").performClick()
+        }
         assertEquals(listOf("Notes/Copy.md", "Ontology/core.ttl", "Inventory/TowerX.md"), opened)
+    }
+
+    @Test fun tappingAPathDoesNotOpenTheFile() {
+        val opened = mutableListOf<String>()
+        show(VaultGraphUiState(result = result), onOpen = { opened += it })
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Inventory/TowerX.md"))
+        compose.onNodeWithText("Inventory/TowerX.md").performClick()
+        compose.onNodeWithText("TowerX.md").performClick()
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test fun showsTitleAndPathOfEachFile() {
+        show(VaultGraphUiState(result = result))
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Inventory/TowerX.md"))
+        compose.onNodeWithText("TowerX.md").assertIsDisplayed()
+        compose.onNodeWithText("Inventory/TowerX.md").assertIsDisplayed()
+    }
+
+    @Test fun tripleCountLinkOpensTheInspectorForThatFile() {
+        val inspected = mutableListOf<String>()
+        show(VaultGraphUiState(result = result), onInspect = { inspected += it })
+        for (path in listOf("Ontology/core.ttl", "Inventory/TowerX.md")) {
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("triples:$path"))
+            compose.onNodeWithTag("triples:$path").performClick()
+        }
+        assertEquals(listOf("Ontology/core.ttl", "Inventory/TowerX.md"), inspected)
+    }
+
+    @Test fun failedFileOffersShowTriplesLink() {
+        val inspected = mutableListOf<String>()
+        show(VaultGraphUiState(result = result), onInspect = { inspected += it })
+        scrollTo("Ontology/broken.ttl")
+        compose.onNodeWithText("failed").assertIsDisplayed()
+        compose.onNodeWithText("Show triples").performClick()
+        assertEquals(listOf("Ontology/broken.ttl"), inspected)
+    }
+
+    private val triples = TripleInspectResult(
+        path = "Notes/Zażółć gęślą #1.md",
+        graphIri = "urn:vault:file:Notes/Za%C5%BC%C3%B3%C5%82%C4%87%20g%C4%99%C5%9Bl%C4%85%20%231.md",
+        triples = listOf(
+            GraphTriple("urn:vault:note:Notes/x", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://pawelkat.github.io/vault-ontology/ns#Note"),
+            GraphTriple("urn:vault:note:Notes/x", "https://pawelkat.github.io/vault-ontology/ns#title", "Zażółć"),
+        ),
+        elapsedMs = 3.0,
+    )
+
+    private fun showInspector(result: TripleInspectResult?, onCopy: (String) -> Unit = {}, onBack: () -> Unit = {}, onOpen: () -> Unit = {}) {
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface { Column { TripleInspectorView(result?.path ?: "Notes/x.md", result, onBack, onOpen, onCopy) } }
+            }
+        }
+    }
+
+    @Test fun inspectorListsTriplesAndCopiesThemAll() {
+        val copied = mutableListOf<String>()
+        showInspector(triples, onCopy = { copied += it })
+        compose.onNodeWithText("Notes/Zażółć gęślą #1.md").assertIsDisplayed()
+        compose.onNodeWithText(triples.graphIri).assertIsDisplayed()
+        compose.onNodeWithText("2 triples · 3 ms").assertIsDisplayed()
+        compose.onAllNodesWithText("Zażółć", substring = true).fetchSemanticsNodes().isNotEmpty().let { assertTrue(it) }
+        compose.onNodeWithText("Copy").performClick()
+        assertEquals(listOf(TripleInspector.copyText(triples)), copied)
+        assertTrue(copied[0].contains("\"Zażółć\" ."))
+    }
+
+    @Test fun inspectorBackAndOpenFile() {
+        var back = 0
+        var opened = 0
+        showInspector(triples, onBack = { back++ }, onOpen = { opened++ })
+        compose.onNodeWithContentDescription("Back to graph").performClick()
+        compose.onNodeWithText("Open file").performClick()
+        assertEquals(1, back)
+        assertEquals(1, opened)
+    }
+
+    @Test fun inspectorShowsAnError() {
+        showInspector(triples.copy(triples = emptyList(), error = "The graph is not loaded yet."))
+        compose.onNodeWithText("The graph is not loaded yet.").assertIsDisplayed()
     }
 
     @Test fun filterChipsNarrowTheList() {
@@ -111,6 +207,7 @@ class GraphScreenTest {
     @Test fun perFileCopyErrorCopiesThatFilesError() {
         val copied = mutableListOf<String>()
         show(VaultGraphUiState(result = result), onCopy = { copied += it })
+        scrollTo("Copy error")
         compose.onNodeWithText("Copy error").performClick()
         assertEquals(listOf(expectedCopy), copied)
     }

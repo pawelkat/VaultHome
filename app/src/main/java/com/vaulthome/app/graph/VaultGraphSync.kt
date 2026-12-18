@@ -37,6 +37,9 @@ interface VaultGraphBackend : TtlGraphBackend {
     fun resolveLinks(): GraphResolveInfo
 
     fun linkMismatches(): List<GraphLinkMismatch>
+
+    /** SPARQL SELECT; each row holds one string per result variable (vault-graph caps results at 10,000 rows). */
+    fun query(sparql: String): List<List<String>>
 }
 
 /** Creates the backend; each call makes a fresh, empty store (used by Rebuild). */

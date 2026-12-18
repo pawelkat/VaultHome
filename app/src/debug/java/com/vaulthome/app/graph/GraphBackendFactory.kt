@@ -43,6 +43,8 @@ internal class OxigraphBackend private constructor(private val graph: VaultGraph
     override fun linkMismatches(): List<GraphLinkMismatch> =
         graph.linkMismatches().map { GraphLinkMismatch(it.path, it.key, it.kind, it.detail) }
 
+    override fun query(sparql: String): List<List<String>> = graph.query(sparql).rows
+
     companion object {
         @Volatile
         private var labelCache: String? = null

@@ -76,6 +76,13 @@ class VaultGraphModel(
         }
     }
 
+    /** Triples of [path]'s named graph, for the triple inspector (runs on IO). */
+    suspend fun inspect(path: String): TripleInspectResult = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        // Opened before any sync this session (e.g. straight from the note view): sync first.
+        if (sync.backendOrNull() == null) runCatching { sync.sync() }
+        TripleInspector.inspect(sync.backendOrNull(), path)
+    }
+
     /** First open: sync once; later opens show the last result (use [reload] to refresh). */
     fun loadIfNeeded() {
         val s = mutable.value

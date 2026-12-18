@@ -25,6 +25,7 @@ private class HostBackend(val g: VaultGraph) : VaultGraphBackend {
         GraphResolveInfo(r.triples.toLong(), r.resolvedLinks.toLong(), r.unresolvedLinks.toLong(),
             r.mismatches.map { GraphLinkMismatch(it.path, it.key, it.kind, it.detail) })
     }
+    override fun query(sparql: String) = g.query(sparql).rows
     override fun linkMismatches() = g.linkMismatches().map { GraphLinkMismatch(it.path, it.key, it.kind, it.detail) }
 }
 

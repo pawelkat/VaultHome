@@ -44,6 +44,7 @@ private class FakeGraph : VaultGraphBackend {
         val links = texts.values.sumOf { t -> Regex("\\[\\[").findAll(t).count() }
         return GraphResolveInfo(links.toLong(), links.toLong(), 0, linkMismatches())
     }
+    override fun query(sparql: String): List<List<String>> = emptyList()
     override fun linkMismatches() = texts.filter { it.value.contains("MISMATCH") }.map { GraphLinkMismatch(it.key, "host", "link-id-mismatch", "x") }
 }
 

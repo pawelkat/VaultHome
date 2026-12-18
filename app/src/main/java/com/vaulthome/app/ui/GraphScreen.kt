@@ -2,6 +2,7 @@ package com.vaulthome.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.style.TextDecoration
+import com.vaulthome.app.graph.TripleInspector
+import com.vaulthome.app.graph.TripleInspectResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,14 +106,32 @@ enum class GraphFilter(val label: String) { ALL("All"), TTL("TTL"), NOTES("Notes
  */
 @Composable
 fun GraphScreen(onBack: () -> Unit, onOpenFile: (String) -> Unit) {
-    BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val model = (ctx.applicationContext as VaultHomeApp).graph.vaultGraph
     val state by model.state.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    var inspecting by remember { mutableStateOf<String?>(null) }
+    var inspected by remember { mutableStateOf<TripleInspectResult?>(null) }
     LaunchedEffect(Unit) { model.loadIfNeeded() }
+    LaunchedEffect(inspecting, state.result) {
+        val path = inspecting
+        inspected = if (path == null) null else model.inspect(path)
+    }
+    val closeInspector = { inspecting = null }
+    BackHandler(onBack = { if (inspecting != null) closeInspector() else onBack() })
 
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp)) {
+        val path = inspecting
+        if (path != null) {
+            TripleInspectorView(
+                path = path,
+                result = inspected,
+                onBack = closeInspector,
+                onOpenFile = { inspecting = null; onOpenFile(path) },
+                onCopy = { clipboard.setText(AnnotatedString(it)) },
+            )
+            return@Column
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Ink)
@@ -123,9 +147,24 @@ fun GraphScreen(onBack: () -> Unit, onOpenFile: (String) -> Unit) {
                 state, onOpenFile,
                 onCopy = { clipboard.setText(AnnotatedString(it)) },
                 onRebuild = { model.rebuild() },
+                onInspect = { inspecting = it },
             )
         }
     }
+}
+
+private val Link = Color(0xFF8AB4F8)
+
+/** A clearly styled text link (accent colour, underlined). */
+@Composable
+private fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, tag: String? = null) {
+    Text(
+        text,
+        color = Link,
+        style = MaterialTheme.typography.labelLarge.copy(textDecoration = TextDecoration.Underline),
+        modifier = modifier.clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 6.dp)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -135,8 +174,9 @@ internal fun GraphBody(
     onOpenFile: (String) -> Unit,
     onCopy: (String) -> Unit,
     onRebuild: () -> Unit = {},
+    onInspect: (String) -> Unit = {},
 ) {
-    var filter by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(GraphFilter.ALL) }
+    var filter by remember { mutableStateOf(GraphFilter.ALL) }
     Column(Modifier.fillMaxSize()) {
         state.fatal?.let { fatal ->
             Text("Could not load the graph.", color = Bad, style = MaterialTheme.typography.bodyMedium)
@@ -165,7 +205,9 @@ internal fun GraphBody(
             }
         }
         if (result.removed.isNotEmpty()) {
-            Text("Dropped (no longer in the vault): ${result.removed.joinToString()}", color = Muted, style = MaterialTheme.typography.labelSmall)
+            SelectionContainer {
+                Text("Dropped (no longer in the vault): ${result.removed.joinToString()}", color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GraphFilter.entries.forEach { f ->
@@ -178,6 +220,10 @@ internal fun GraphBody(
                 FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text("${f.label} $n") })
             }
         }
+        Text(
+            "Long-press a path or title to select and copy it. Tap Open to open the file, or the triple count to list its triples.",
+            color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(vertical = 2.dp),
+        )
         if (result.files.isEmpty() && result.mismatches.isEmpty()) {
             Text(
                 "No .ttl or Markdown files found. Pick the vault in Settings, then reload.",
@@ -192,10 +238,15 @@ internal fun GraphBody(
                 } else {
                     item { Text("Link mismatches", color = Ink, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
                     items(result.mismatches) { m ->
-                        Column(Modifier.fillMaxWidth().clickable { onOpenFile(m.path) }.padding(vertical = 8.dp)) {
-                            Text(m.path, color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
-                            Text("${m.kind} · ${m.key}", color = Bad, style = MaterialTheme.typography.labelMedium)
-                            Text(m.detail, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                            SelectionContainer {
+                                Column {
+                                    Text(m.path, color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                                    Text("${m.kind} · ${m.key}", color = Bad, style = MaterialTheme.typography.labelMedium)
+                                    Text(m.detail, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            LinkText("Open", onClick = { onOpenFile(m.path) }, tag = "open:${m.path}")
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                     }
@@ -213,7 +264,7 @@ internal fun GraphBody(
                     item { Text("Files", color = Ink, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
                 }
                 items(files, key = { it.path }) { file ->
-                    FileRow(file, onOpen = { onOpenFile(file.path) }, onCopy = onCopy)
+                    FileRow(file, onOpen = { onOpenFile(file.path) }, onCopy = onCopy, onInspect = { onInspect(file.path) })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 }
             }
@@ -221,24 +272,95 @@ internal fun GraphBody(
     }
 }
 
+/**
+ * One file. The title and path are selectable (long-press to copy) and not clickable, so selection and opening never
+ * compete; opening the file and the triple inspector are explicit links on their own line.
+ */
 @Composable
-private fun FileRow(file: GraphFileRow, onOpen: () -> Unit, onCopy: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                file.path, color = if (file.error == null) Ink else Bad, fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-            )
-            Text(
-                if (file.error == null) "${"%,d".format(file.triples)} triples" else "failed",
-                color = if (file.error == null) Muted else Bad, style = MaterialTheme.typography.labelMedium,
-            )
+private fun FileRow(file: GraphFileRow, onOpen: () -> Unit, onCopy: (String) -> Unit, onInspect: () -> Unit) {
+    val title = file.path.substringAfterLast('/')
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
+        SelectionContainer {
+            Column(Modifier.fillMaxWidth()) {
+                Text(title, color = if (file.error == null) Ink else Bad, style = MaterialTheme.typography.bodyLarge)
+                if (title != file.path) {
+                    Text(file.path, color = Muted, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LinkText("Open", onClick = onOpen, tag = "open:${file.path}")
+            if (file.error == null) {
+                val n = file.triples
+                LinkText("${"%,d".format(n)} triple${if (n == 1L) "" else "s"}", onClick = onInspect, tag = "triples:${file.path}")
+            } else {
+                Text("failed", color = Bad, style = MaterialTheme.typography.labelMedium)
+                LinkText("Show triples", onClick = onInspect)
+            }
         }
         if (file.error != null) {
             SelectionContainer {
                 Text(file.error, color = Bad, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
             OutlinedButton(onClick = { onCopy("${file.path}\n${file.error}") }) { Text("Copy error") }
+        }
+    }
+}
+
+/** The triples of one file's named graph. Header and triples are selectable; Copy puts all of them on the clipboard. */
+@Composable
+internal fun androidx.compose.foundation.layout.ColumnScope.TripleInspectorView(
+    path: String,
+    result: TripleInspectResult?,
+    onBack: () -> Unit,
+    onOpenFile: (() -> Unit)?,
+    onCopy: (String) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to graph", tint = Ink)
+        }
+        Text("Triples", style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.weight(1f))
+        if (result == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        else OutlinedButton(onClick = { onCopy(TripleInspector.copyText(result)) }, enabled = result.error == null) { Text("Copy") }
+    }
+    SelectionContainer {
+        Column(Modifier.fillMaxWidth()) {
+            Text(path.substringAfterLast('/'), color = Ink, style = MaterialTheme.typography.bodyLarge)
+            Text(path, color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            if (result != null) {
+                Text(result.graphIri, color = Muted, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+    if (onOpenFile != null) LinkText("Open file", onClick = onOpenFile)
+    if (result == null) {
+        Text("Loading triples…", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    result.error?.let {
+        SelectionContainer { Text(it, color = Bad, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+        return
+    }
+    Text(
+        "${result.triples.size} triple${if (result.triples.size == 1) "" else "s"} · ${"%.0f".format(java.util.Locale.ROOT, result.elapsedMs)} ms" +
+            if (result.truncated) " · capped at ${TripleInspector.MAX_ROWS}" else "",
+        color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp),
+    )
+    if (result.triples.isEmpty()) {
+        Text("No triples in this file's graph.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        items(result.triples) { t ->
+            SelectionContainer {
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(t.subject, color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text("  ${t.predicate}", color = Link, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text("  ${t.obj}", color = Ink, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
     }
 }
