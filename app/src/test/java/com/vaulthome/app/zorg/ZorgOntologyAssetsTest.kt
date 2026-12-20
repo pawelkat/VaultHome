@@ -30,7 +30,47 @@ class ZorgOntologyAssetsTest {
 
     @Test fun termFilesMapToOntologyFolder() {
         assertEquals(listOf("Ontology/ontology/zorg.ttl"), ZorgOntologyAssets.vaultNames("ontology/zorg.ttl"))
-        assertEquals(listOf("Ontology/instances/zorg.ttl"), ZorgOntologyAssets.vaultNames("instances/zorg.ttl"))
-        assertEquals(listOf("Ontology/instances/devices.ttl", "Ontology/devices.ttl"), ZorgOntologyAssets.vaultNames("instances/devices.ttl"))
+        assertEquals(
+            listOf("Ontology/instances/shared/zorg.ttl", "Ontology/instances/zorg.ttl"),
+            ZorgOntologyAssets.vaultNames("instances/zorg.ttl"),
+        )
+        assertEquals(
+            listOf("Ontology/instances/shared/devices.ttl", "Ontology/instances/devices.ttl", "Ontology/devices.ttl"),
+            ZorgOntologyAssets.vaultNames("instances/devices.ttl"),
+        )
+    }
+
+    @Test fun partitionedSharedAndZoneInstancesAreLoadedAndPruned() {
+        val sharedDevices = bundled.single { it.name == "instances/devices.ttl" }.text + "\n# shared partition\n"
+        val zonePawel = "@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .\n# pawel zone\n"
+        val zoneSimon = "@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .\n# simon zone\n"
+
+        assertTrue(ZorgOntologyAssets.isPartitionedInstance("Ontology/instances/shared/devices.ttl"))
+        assertTrue(ZorgOntologyAssets.isPartitionedInstance("Ontology/instances/zones/pawel/private.ttl"))
+        assertTrue(!ZorgOntologyAssets.isPartitionedInstance("Ontology/instances/devices.ttl"))
+        assertTrue(!ZorgOntologyAssets.isPartitionedInstance("Ontology/instances/zones/pawel/.hidden.ttl"))
+
+        val withZones = ZorgOntologyAssets.overlay(
+            bundled,
+            mapOf(
+                "Ontology/instances/shared/devices.ttl" to sharedDevices,
+                "Ontology/instances/zones/pawel/private.ttl" to zonePawel,
+                "Ontology/instances/zones/simon-infra/box.ttl" to zoneSimon,
+            ),
+        )
+        assertEquals(sharedDevices, withZones.files.single { it.name == "instances/devices.ttl" }.text)
+        assertEquals(zonePawel, withZones.files.single { it.name == "instances/zones/pawel/private.ttl" }.text)
+        assertEquals(zoneSimon, withZones.files.single { it.name == "instances/zones/simon-infra/box.ttl" }.text)
+
+        // When pawel zone TTL is narrowed/removed from the vault, reloading drops it cleanly.
+        val afterPrune = ZorgOntologyAssets.overlay(
+            bundled,
+            mapOf(
+                "Ontology/instances/shared/devices.ttl" to sharedDevices,
+                "Ontology/instances/zones/simon-infra/box.ttl" to zoneSimon,
+            ),
+        )
+        assertTrue(afterPrune.files.none { it.name == "instances/zones/pawel/private.ttl" })
+        assertEquals(zoneSimon, afterPrune.files.single { it.name == "instances/zones/simon-infra/box.ttl" }.text)
     }
 }

@@ -162,8 +162,56 @@ class VaultGraphSyncTest {
 
     @Test fun kindFilterMatchesVaultGraph() {
         assertEquals(GraphFileKind.TTL, VaultGraphSync.kindOf("Ontology/instances/x.ttl"))
+        assertEquals(GraphFileKind.TTL, VaultGraphSync.kindOf("Ontology/instances/shared/security.ttl"))
+        assertEquals(GraphFileKind.TTL, VaultGraphSync.kindOf("Ontology/instances/zones/pawel/private.ttl"))
         assertEquals(GraphFileKind.NOTE, VaultGraphSync.kindOf("Notes/a.markdown"))
         assertNull(VaultGraphSync.kindOf(".trash/a.md"))
+        assertNull(VaultGraphSync.kindOf("Ontology/instances/zones/pawel/.hidden.ttl"))
         assertNull(VaultGraphSync.kindOf("a.png"))
+    }
+
+    @Test fun partitionedInstancesAndOfflineNarrowingPruneSnapshotAndMtimeSidecar() {
+        vault["Ontology/instances/flat.ttl"] = "flat-triple\n" to 10L
+        vault["Ontology/instances/shared/core.ttl"] = "shared-triple\n" to 10L
+        vault["Ontology/instances/zones/pawel/private.ttl"] = "pawel-secret-triple\n" to 10L
+        vault["Notes/Public.md"] = "public body\n" to 10L
+        vault["Notes/Secret.md"] = "pawel secret note\n" to 10L
+
+        val first = sync().sync()
+        assertEquals(3, first.ttlCount)
+        assertEquals(2, first.noteCount)
+        assertTrue(first.savedSnapshot)
+
+        // Simulate offline narrowing: VaultHome is closed, vault-events prunes Secret.md
+        // and zones/pawel/private.ttl locally, then a fresh VaultGraphSync restores the
+        // persisted snapshot and reconciles against the vault.
+        vault.remove("Notes/Secret.md")
+        vault.remove("Ontology/instances/zones/pawel/private.ttl")
+
+        val restarted = sync().sync()
+        assertEquals(GraphStart.SNAPSHOT, restarted.start)
+        assertEquals(listOf("Notes/Secret.md", "Ontology/instances/zones/pawel/private.ttl"), restarted.removed)
+        assertEquals(2, restarted.ttlCount)
+        assertEquals(1, restarted.noteCount)
+        assertTrue(restarted.savedSnapshot)
+
+        // Persisted snapshot on disk and .mtimes sidecar must contain zero stale traces.
+        val snapText = File(tmp.root, "vault-graph/vault-graph.snapshot").readText()
+        assertFalse(snapText.contains("pawel-secret-triple"))
+        assertFalse(snapText.contains("pawel secret note"))
+        assertFalse(snapText.contains("Notes/Secret.md"))
+        assertFalse(snapText.contains("Ontology/instances/zones/pawel/private.ttl"))
+
+        val mtimes = GraphMtimeIndex.read(File(tmp.root, "vault-graph/vault-graph.snapshot.mtimes"))
+        assertFalse("Notes/Secret.md" in mtimes)
+        assertFalse("Ontology/instances/zones/pawel/private.ttl" in mtimes)
+        assertTrue("Ontology/instances/shared/core.ttl" in mtimes)
+
+        // A second restart from the rewritten snapshot stays completely clean.
+        val third = sync().sync()
+        assertEquals(GraphStart.SNAPSHOT, third.start)
+        assertTrue(third.removed.isEmpty())
+        assertEquals(2, third.ttlCount)
+        assertEquals(1, third.noteCount)
     }
 }

@@ -92,17 +92,21 @@ class VaultOntologySource(private val context: Context, private val store: Vault
         val root = DocumentFile.fromTreeUri(context, rootUri) ?: return emptyList()
         val ontology = root.findFile("Ontology")?.takeIf { it.isDirectory } ?: return emptyList()
         val out = ArrayList<OntologyFile>()
-        fun add(dir: DocumentFile, prefix: String) {
-            for (child in dir.listFiles()) {
+        fun add(dir: DocumentFile, prefix: String, recurse: Boolean) {
+            val children = dir.listFiles().sortedBy { it.name ?: "" }
+            for (child in children) {
                 val name = child.name ?: continue
+                if (name.startsWith(".")) continue
                 if (child.isFile && name.endsWith(".ttl")) {
                     out += OntologyFile("$prefix/$name", child.lastModified()) { read(child) }
+                } else if (recurse && child.isDirectory) {
+                    add(child, "$prefix/$name", recurse = true)
                 }
             }
         }
-        add(ontology, "Ontology")
+        add(ontology, "Ontology", recurse = false)
         for (sub in CapsOntologyLoader.TERM_DIRS) {
-            ontology.findFile(sub)?.takeIf { it.isDirectory }?.let { add(it, "Ontology/$sub") }
+            ontology.findFile(sub)?.takeIf { it.isDirectory }?.let { add(it, "Ontology/$sub", recurse = true) }
         }
         return out
     }

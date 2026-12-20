@@ -34,7 +34,7 @@ class ZorgGraphStore(context: Context, private val vaultStore: VaultStore) {
             val source = VaultOntologySource(app, vaultStore)
             val vault = runCatching {
                 source.files()
-                    .filter { f -> ZorgOntologyAssets.FILES.any { f.path in ZorgOntologyAssets.vaultNames(it) } }
+                    .filter { f -> ZorgOntologyAssets.isPartitionedInstance(f.path) || ZorgOntologyAssets.FILES.any { f.path in ZorgOntologyAssets.vaultNames(it) } }
                     .associate { it.path to it.read() }
             }.getOrDefault(emptyMap())
             val overlay = ZorgOntologyAssets.overlay(bundled, vault)
