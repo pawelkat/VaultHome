@@ -54,11 +54,26 @@ object ZorgOntologyAssets {
      * `Ontology/zorg.ttl`: in the flat copy that name is the classes file `ontology/zorg.ttl`, because the two files
      * share a basename. In the flat copy the member list is therefore the bundled one.
      */
+    // True for partitioned instance TTLs under Ontology/instances/shared/*.ttl or
+    // Ontology/instances/zones/<zone-slug>/*.ttl (no hidden path segments).
+    fun isPartitionedInstance(path: String): Boolean {
+        if (!path.endsWith(".ttl")) return false
+        val parts = path.split('/')
+        if (parts.any { it.isEmpty() || it == "." || it == ".." || it.startsWith(".") }) return false
+        if (parts.size < 4 || parts[0] != "Ontology" || parts[1] != "instances") return false
+        return when (parts[2]) {
+            "shared" -> parts.size == 4
+            "zones" -> parts.size >= 5
+            else -> false
+        }
+    }
+
     fun vaultNames(name: String): List<String> {
         val base = name.substringAfterLast('/')
         return when {
             name.startsWith("ontology/") -> listOf("Ontology/$name")
-            name == "instances/zorg.ttl" -> listOf("Ontology/$name")
+            name == "instances/zorg.ttl" -> listOf("Ontology/instances/shared/$base", "Ontology/$name")
+            name.startsWith("instances/") -> listOf("Ontology/instances/shared/$base", "Ontology/$name", "Ontology/$base")
             else -> listOf("Ontology/$name", "Ontology/$base")
         }
     }
@@ -69,13 +84,31 @@ object ZorgOntologyAssets {
     fun overlay(bundled: List<OntologySourceFile>, vault: Map<String, String?>): Overlay {
         val replaced = ArrayList<String>()
         val skipped = ArrayList<String>()
-        val files = bundled.map { b ->
+        val consumed = HashSet<String>()
+        val files = ArrayList<OntologySourceFile>(bundled.size)
+        for (b in bundled) {
             val hit = vaultNames(b.name).firstNotNullOfOrNull { n -> vault[n]?.let { n to it } }
             when {
-                hit == null -> b
-                ZORG_MARK in hit.second -> { replaced += hit.first; OntologySourceFile(b.name, hit.second) }
-                else -> { skipped += hit.first; b }
+                hit == null -> files += b
+                ZORG_MARK in hit.second -> {
+                    consumed += hit.first
+                    replaced += hit.first
+                    files += OntologySourceFile(b.name, hit.second)
+                }
+                else -> {
+                    consumed += hit.first
+                    skipped += hit.first
+                    files += b
+                }
             }
+        }
+        // Include extra partitioned instance files (Ontology/instances/shared/*.ttl and
+        // Ontology/instances/zones/<zone-slug>/*.ttl) that do not replace a bundled file.
+        for (path in vault.keys.sorted()) {
+            if (path in consumed || !isPartitionedInstance(path)) continue
+            val text = vault[path] ?: continue
+            replaced += path
+            files += OntologySourceFile(path.removePrefix("Ontology/"), text)
         }
         return Overlay(files, replaced, skipped)
     }

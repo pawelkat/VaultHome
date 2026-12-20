@@ -89,7 +89,15 @@ class AppGraph(app: Application) {
         when (plan) {
             is com.vaulthome.app.index.ReindexPlan.Paths -> indexer.indexPaths(plan.paths)
             com.vaulthome.app.index.ReindexPlan.Full ->
-                if (!store.hasReadAccess() || !models.isReady()) false else { indexer.indexAll(); true }
+                when {
+                    !store.hasReadAccess() -> false
+                    !models.isReady() -> {
+                        if (com.vaulthome.app.BuildConfig.DEBUG) vaultGraph.syncInBackground()
+                        indexer.pruneRemoved()
+                        false
+                    }
+                    else -> { indexer.indexAll(); true }
+                }
         }
     }
     val searcher = Searcher(database.chunks(), embedder)
@@ -127,9 +135,10 @@ class AppGraph(app: Application) {
     init {
         // Ask providers graph: bundled ontology instances (static named graphs); Oxigraph in debug builds.
         // Startup: restore the graph snapshot and catch up with the vault in the background (debug builds only).
-        if (com.vaulthome.app.BuildConfig.DEBUG && store.hasReadAccess()) {
+        if (store.hasReadAccess()) {
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
-                vaultGraph.syncInBackground()
+                if (com.vaulthome.app.BuildConfig.DEBUG) vaultGraph.syncInBackground()
+                runCatching { indexer.pruneRemoved() }
             }
         }
         runCatching {

@@ -137,6 +137,10 @@ class EventSyncService : Service() {
                 g.reader.invalidate()
                 // The sync just applied these notes: embed them now (debounced); another device's history.json is merged in.
                 g.eventReindexer.onVaultChanged(changed)
+                if (changed.any { it.lowercase().endsWith(".ttl") }) {
+                    if (com.vaulthome.app.BuildConfig.DEBUG && g.store.hasReadAccess()) g.vaultGraph.reload()
+                    g.zorg.reload()
+                }
                 if (com.vaulthome.app.search.QueryHistory.VAULT_PATH in changed) g.queryHistory.sync()
                 if (com.vaulthome.app.devices.DeviceRegistryJson.VAULT_PATH in changed) g.deviceRegistry.reload()
             },
@@ -152,6 +156,7 @@ class EventSyncService : Service() {
             onConnected = {
                 // Caught up with the hub: one incremental pass picks up anything the live events did not list.
                 g.eventReindexer.requestFull()
+                g.zorg.reload()
                 g.queryHistory.sync()
                 g.deviceRegistry.reload()
                 if (settings.useSharedEndpoints) {

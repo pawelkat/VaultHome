@@ -96,7 +96,7 @@ class OntologyLayoutsTest {
         }, layout)
 
     @Test fun zorgMemberListIsNeverTheClassesFile() {
-        assertEquals(listOf("Ontology/instances/zorg.ttl"), ZorgOntologyAssets.vaultNames("instances/zorg.ttl"))
+        assertEquals(listOf("Ontology/instances/shared/zorg.ttl", "Ontology/instances/zorg.ttl"), ZorgOntologyAssets.vaultNames("instances/zorg.ttl"))
         assertEquals(listOf("Ontology/ontology/zorg.ttl"), ZorgOntologyAssets.vaultNames("ontology/zorg.ttl"))
 
         // Flat copy: Ontology/zorg.ttl is the classes file; the member list stays the bundled instances/zorg.ttl.

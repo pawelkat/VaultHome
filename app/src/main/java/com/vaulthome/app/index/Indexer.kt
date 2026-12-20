@@ -37,12 +37,44 @@ class Indexer(
      * No directory walk and no model download; returns false (nothing done) when the model is not on the phone yet
      * or the vault is not granted, so the caller can fall back to a full [indexAll] later.
      */
+    /**
+     * Fast, embedder-free reconciliation: drops any indexed notes/chunks/tags whose source file
+     * no longer exists in the vault (e.g. after `vault-events` narrowed a note's audience while
+     * the app was closed or while the embedding model was unavailable).
+     */
+    suspend fun pruneRemoved(): Int = runLock.withLock {
+        if (!store.hasReadAccess()) return@withLock 0
+        reader.invalidate()
+        val live = reader.scan().map { it.relativePath }.toSet()
+        val removed = dao.allNotes().map { it.path }.filter { it !in live }
+        for (path in removed) {
+            dao.deleteChunks(path)
+            dao.deleteNote(path)
+            tags.remove(path)
+        }
+        tags.retain(live)
+        if (removed.isNotEmpty()) runCatching { tags.save() }
+        removed.size
+    }
+
     suspend fun indexPaths(paths: Collection<String>): Boolean = runLock.withLock {
         graphFirst()
-        if (!store.hasReadAccess() || !models.isReady()) return@withLock false
+        if (!store.hasReadAccess()) return@withLock false
         val wanted = paths.filter(ReindexPlan::isIndexable).distinct()
         if (wanted.isEmpty()) return@withLock true
         reader.invalidate()
+        if (!models.isReady()) {
+            // Even without the embedding model, immediately purge disappeared/narrowed notes
+            // so stale snippets never linger in Room or tags.tsv.
+            var pruned = 0
+            for (path in wanted) {
+                if (reader.findByPath(path) == null) {
+                    dao.deleteChunks(path); dao.deleteNote(path); tags.remove(path); pruned++
+                }
+            }
+            if (pruned > 0) runCatching { tags.save() }
+            return@withLock false
+        }
         var done = 0
         var removed = 0
         var failures = 0
