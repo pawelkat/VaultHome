@@ -99,6 +99,8 @@ private val GraphIcon: ImageVector = ImageVector.Builder(
 
 private val Bad = Color(0xFFE57373)
 
+enum class GraphPage(val label: String) { DIAGRAM("Diagram"), FILES("Files") }
+
 enum class GraphFilter(val label: String) { ALL("All"), TTL("TTL"), NOTES("Notes"), MISMATCHES("Mismatches") }
 
 /**
@@ -149,8 +151,16 @@ fun GraphScreen(onBack: () -> Unit, onOpenFile: (String) -> Unit) {
                 Icon(Icons.Filled.Refresh, contentDescription = "Sync graph", tint = Color(0xFFB0B0B0))
             }
         }
+        var page by remember { mutableStateOf(GraphPage.DIAGRAM) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GraphPage.entries.forEach { p ->
+                FilterChip(selected = page == p, onClick = { page = p }, label = { Text(p.label) }, modifier = Modifier.testTag("graph-page:${p.name}"))
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            GraphBody(
+          if (page == GraphPage.DIAGRAM) {
+            ClassDiagramView(sync = model.sync, reloadKey = state.result, onOpenFile = onOpenFile)
+          } else GraphBody(
                 state, onOpenFile,
                 onCopy = { clipboard.setText(AnnotatedString(it)) },
                 onRebuild = { model.rebuild() },
