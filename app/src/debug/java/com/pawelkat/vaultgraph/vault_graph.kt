@@ -772,6 +772,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -830,6 +832,8 @@ fun uniffi_vault_graph_checksum_method_vaultgraph_replace_tag_suggestions(
 fun uniffi_vault_graph_checksum_method_vaultgraph_resolve_links(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_restore(
+): Short
+fun uniffi_vault_graph_checksum_method_vaultgraph_schema_card(
 ): Short
 fun uniffi_vault_graph_checksum_method_vaultgraph_snapshot(
 ): Short
@@ -938,6 +942,8 @@ fun uniffi_vault_graph_fn_method_vaultgraph_resolve_links(`ptr`: Pointer,uniffi_
 ): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_restore(`ptr`: Pointer,`snap`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_vault_graph_fn_method_vaultgraph_schema_card(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_snapshot(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_vault_graph_fn_method_vaultgraph_synthesize_events(`ptr`: Pointer,`n`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1109,7 +1115,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_link_mismatches() != 15302.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_dir() != 48339.toShort()) {
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_dir() != 2340.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_load_file() != 44331.toShort()) {
@@ -1136,7 +1142,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_remember_question() != 63784.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_remove_file() != 56521.toShort()) {
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_remove_file() != 10293.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_replace_tag_suggestions() != 13995.toShort()) {
@@ -1146,6 +1152,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_restore() != 47488.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vault_graph_checksum_method_vaultgraph_schema_card() != 64159.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vault_graph_checksum_method_vaultgraph_snapshot() != 45140.toShort()) {
@@ -1588,7 +1597,10 @@ public interface VaultGraphInterface {
     fun `linkMismatches`(): List<LinkMismatch>
     
     /**
-     * Load every `*.ttl` directly inside `dir` (host path); parse errors are collected per file.
+     * Load every `*.ttl` inside `dir` recursively (host path), supporting flat
+     * `*.ttl` as well as partitioned subdirectories such as `shared/&#42;.ttl` and
+     * `zones/<zone-slug>/&#42;.ttl`. Hidden entries and symlinks are skipped; parse
+     * errors are collected per file.
      */
     fun `loadDir`(`dir`: kotlin.String): LoadReport
     
@@ -1640,6 +1652,8 @@ public interface VaultGraphInterface {
     
     /**
      * Drop a file's graph. Returns how many triples it held (0 if it was not loaded).
+     * Also prunes any tag suggestions in `SUGGESTED_GRAPH` whose tag no longer appears
+     * in any remaining file graph so narrowed/removed notes never leak via suggestions.
      */
     fun `removeFile`(`path`: kotlin.String): kotlin.ULong
     
@@ -1664,6 +1678,11 @@ public interface VaultGraphInterface {
      * Replace the store with a snapshot. On a bad N-Quads payload the store is left empty.
      */
     fun `restore`(`snap`: GraphSnapshot)
+    
+    /**
+     * Generated schema card text (cached; see schema_card_model).
+     */
+    fun `schemaCard`(): kotlin.String
     
     /**
      * N-Quads of every graph, plus the path/sha256 manifest.
@@ -1849,7 +1868,10 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
 
     
     /**
-     * Load every `*.ttl` directly inside `dir` (host path); parse errors are collected per file.
+     * Load every `*.ttl` inside `dir` recursively (host path), supporting flat
+     * `*.ttl` as well as partitioned subdirectories such as `shared/&#42;.ttl` and
+     * `zones/<zone-slug>/&#42;.ttl`. Hidden entries and symlinks are skipped; parse
+     * errors are collected per file.
      */
     @Throws(GraphException::class)override fun `loadDir`(`dir`: kotlin.String): LoadReport {
             return FfiConverterTypeLoadReport.lift(
@@ -1997,6 +2019,8 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
     
     /**
      * Drop a file's graph. Returns how many triples it held (0 if it was not loaded).
+     * Also prunes any tag suggestions in `SUGGESTED_GRAPH` whose tag no longer appears
+     * in any remaining file graph so narrowed/removed notes never leak via suggestions.
      */
     @Throws(GraphException::class)override fun `removeFile`(`path`: kotlin.String): kotlin.ULong {
             return FfiConverterULong.lift(
@@ -2062,6 +2086,22 @@ open class VaultGraph: Disposable, AutoCloseable, VaultGraphInterface
 }
     }
     
+    
+
+    
+    /**
+     * Generated schema card text (cached; see schema_card_model).
+     */
+    @Throws(GraphException::class)override fun `schemaCard`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GraphException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vault_graph_fn_method_vaultgraph_schema_card(
+        it, _status)
+}
+    }
+    )
+    }
     
 
     
