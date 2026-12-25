@@ -94,6 +94,9 @@ interface EventLink : AutoCloseable {
     /** Routers this session is linked to right now. */
     fun routerCount(): Int
 
+    /** Zenoh IDs of routers this session is linked to right now. */
+    fun routerZids(): Set<String> = (0 until routerCount()).map { "router-$it" }.toSet()
+
     /** Peers this session is linked to right now (router/peer mode: other routers show up as routers). */
     fun peerCount(): Int
 

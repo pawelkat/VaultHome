@@ -206,4 +206,140 @@ class SyncEngineTest {
         assertTrue(b.walkTopDown().none { it.name.contains("conflict") })
         ea.stop(); eb.stop()
     }
+
+    /** P1: RouterSetTracker catches 2 -> 1 -> 2 flaps as well as 0 -> 1. */
+    @Test
+    fun routerSetTrackerDetectsMultiRouterFlap() {
+        val tracker = RouterSetTracker(setOf("r1", "r2"))
+        val steady = tracker.update(setOf("r1", "r2"))
+        assertTrue(steady.added.isEmpty() && !steady.allLost)
+        val dropped = tracker.update(setOf("r1"))
+        assertTrue(dropped.added.isEmpty() && !dropped.allLost)
+        val back = tracker.update(setOf("r1", "r2"))
+        assertEquals(setOf("r2"), back.added)
+        assertTrue(!back.allLost)
+        val allDown = tracker.update(emptySet())
+        assertTrue(allDown.added.isEmpty() && allDown.allLost)
+        val up = tracker.update(setOf("r1"))
+        assertEquals(setOf("r1"), up.added)
+    }
+
+    /** P1: SyncEngine triggers a single debounced catch-up on 2 -> 1 -> 2 router flap (no storm). */
+    @Test
+    fun routerFlapTwoToOneToTwoTriggersDebouncedCatchUp() {
+        val bus = Bus()
+        val zids = java.util.concurrent.atomic.AtomicReference(setOf("r1", "r2"))
+        val indexCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val dir = tmp.newFolder("p1-flap")
+        val e = SyncEngine(
+            SyncCore(FileVaultTree(dir), "s24", AgentState("s24", dir.path)),
+            LinkConfig(LinkMode.CLIENT, listOf("tcp/127.0.0.1:1")),
+            openLink = {
+                val base = bus.link(it.device)
+                object : EventLink by base {
+                    override fun routerCount() = zids.get().size
+                    override fun routerZids() = zids.get()
+                    override fun fetchIndex(timeoutMs: Long): IndexReply? {
+                        indexCalls.incrementAndGet()
+                        return base.fetchIndex(timeoutMs)
+                    }
+                }
+            },
+            options = EngineOptions(
+                rescanIntervalMs = 60_000,
+                catchupIntervalMs = 60_000,
+                linkCheckMs = 40,
+                catchupDebounceMs = 150,
+                partialDir = File(tmp.root, "partial-p1"),
+                hubWaitMs = 0,
+            ),
+        )
+        e.start()
+        waitFor { indexCalls.get() >= 1 }
+        val before = indexCalls.get()
+
+        // Flap 2 -> 1 -> 2 -> 1 -> 2 quickly; debounce should coalesce into a catch-up.
+        zids.set(setOf("r1"))
+        Thread.sleep(60)
+        zids.set(setOf("r1", "r2"))
+        Thread.sleep(60)
+        zids.set(setOf("r1"))
+        Thread.sleep(60)
+        zids.set(setOf("r1", "r2"))
+
+        waitFor { indexCalls.get() > before }
+        Thread.sleep(250)
+        val added = indexCalls.get() - before
+        assertTrue("expected debounced catch-up (1..2), got $added", added in 1..2)
+        e.stop(); e.awaitStopped(5_000)
+    }
+
+    /** P0 + P2 + P3 end-to-end in SyncEngine: relays foreign descendant, warns & counts skipped, scans external edit. */
+    @Test
+    fun catchUpRelaysDescendantWarnsOnSkippedAndScansExternalEdit() {
+        val bus = Bus()
+        val v1 = NoteEvent.put("Notes/oled.md", "v1".toByteArray(), "latitude", 1, null, 1_000)
+            .by("latitude/grok", Cause.LOCAL_EDIT)
+        val ext1 = NoteEvent.put("Notes/ext.md", "ext-v1".toByteArray(), "s24", 1, null, 1_000)
+            .by("s24/vaulthome", Cause.LOCAL_EDIT)
+        bus.stored[v1.path] = v1
+        bus.stored[ext1.path] = ext1
+
+        val dir = tmp.newFolder("p0-p2-p3")
+        val state = AgentState("s24", dir.path)
+        val core = SyncCore(FileVaultTree(dir), "s24", state)
+        val v2 = NoteEvent.put("Notes/oled.md", "v2".toByteArray(), "latitude", 2, v1.stamp.sha256, 2_000)
+            .by("latitude/grok", Cause.LOCAL_EDIT)
+        val unknown = NoteEvent.put("Notes/unknown.md", "nope".toByteArray(), "latitude", 1, null, 2_500)
+        core.onIncoming(v1)
+        core.onIncoming(v2)
+        core.onIncoming(unknown)
+        core.onIncoming(ext1)
+        core.seeding = false
+
+        // External disk edit to Notes/ext.md (state == hub) before catch-up.
+        Thread.sleep(5)
+        File(dir, "Notes/ext.md").writeText("ext-v2-external")
+        File(dir, "Notes/ext.md").setLastModified(System.currentTimeMillis() + 2_000)
+
+        val logs = CopyOnWriteArrayList<String>()
+        val e = SyncEngine(
+            core,
+            LinkConfig(LinkMode.CLIENT, listOf("tcp/127.0.0.1:1")),
+            openLink = { bus.link(it.device) },
+            log = { logs += it },
+            options = EngineOptions(
+                rescanIntervalMs = 60_000,
+                catchupIntervalMs = 60_000,
+                linkCheckMs = 60_000,
+                partialDir = File(tmp.root, "partial-p023"),
+                hubWaitMs = 0,
+            ),
+        )
+        e.start()
+        waitFor {
+            bus.stored["Notes/oled.md"]?.stamp?.version == 2L &&
+                bus.stored["Notes/ext.md"]?.stamp?.version == 2L &&
+                e.syncStatus.snapshot().skippedDivergence == 1L
+        }
+
+        // P0: relayed with original origin & writer and cause = catchup-relay.
+        val relayed = bus.stored["Notes/oled.md"]!!
+        assertEquals("latitude", relayed.stamp.origin)
+        assertEquals("latitude/grok", relayed.stamp.writer)
+        assertEquals(Cause.CATCHUP_RELAY, relayed.stamp.cause)
+
+        // Anti-resurrection: unknown foreign file not relayed.
+        assertTrue("unknown.md must not be relayed", "Notes/unknown.md" !in bus.stored)
+
+        // P2: WARN logged + SyncStatus & EngineStatus counters updated.
+        assertTrue("expected WARN log, got $logs", logs.any { it.contains("WARN catch-up: skipping divergence") })
+        assertEquals(1L, e.syncStatus.snapshot().skippedDivergence)
+        assertEquals(1, e.status.skippedDivergence)
+
+        // P3: external edit converged in the same catch-up pass.
+        assertEquals("ext-v2-external", String(bus.stored["Notes/ext.md"]!!.content!!))
+
+        e.stop(); e.awaitStopped(5_000)
+    }
 }

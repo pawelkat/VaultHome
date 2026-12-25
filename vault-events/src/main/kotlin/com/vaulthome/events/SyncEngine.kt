@@ -17,6 +17,7 @@ data class EngineStatus(
     val published: Int = 0,
     val applied: Int = 0,
     val conflicts: Int = 0,
+    val skippedDivergence: Int = 0,
     val lastEvent: String? = null,
     val lastEventAtMs: Long? = null,
     val lastError: String? = null,
@@ -116,6 +117,7 @@ class SyncEngine(
         ?: File(System.getProperty("java.io.tmpdir"), "vault-events-partial-${core.device.filter { it.isLetterOrDigit() }}")
     @Volatile private var link: EventLink? = null
     private var linked = 0
+    private var routerTracker = RouterSetTracker()
     private val hubPresent = AtomicBoolean(false)
     private var sessionReady = false
     private var catchupFailures = 0
@@ -245,8 +247,10 @@ class SyncEngine(
             }
             if (!hubPresent.get()) log("no hub token after ${options.hubWaitMs / 1000} s; catching up anyway")
         }
-        linked = l.routerCount() + l.peerCount()
-        update { it.copy(phase = EngineStatus.Phase.CONNECTED, routers = l.routerCount(), peers = l.peerCount(), lastError = null) }
+        val initialRouters = l.routerZids()
+        routerTracker = RouterSetTracker(initialRouters)
+        linked = initialRouters.size + l.peerCount()
+        update { it.copy(phase = EngineStatus.Phase.CONNECTED, routers = initialRouters.size, peers = l.peerCount(), lastError = null) }
         // Remote first, then local: incoming changes are applied before offline local edits go out.
         guarded("catch-up") { catchUpOrSchedule() }
         sessionReady = true
@@ -276,12 +280,19 @@ class SyncEngine(
 
     private fun linkCheck() {
         val l = link ?: return
-        val r = l.routerCount()
+        val zids = l.routerZids()
+        val r = zids.size
         val p = l.peerCount()
         val n = r + p
-        if (n > 0 && linked == 0) {
-            log("hub link up; catching up")
-            catchUpOrSchedule()
+        val diff = routerTracker.update(zids)
+        if (diff.added.isNotEmpty()) {
+            log("router link up (${diff.added.size} added, $r total); scheduling catch-up")
+            scheduleDebouncedCatchup()
+        } else if (n > 0 && linked == 0) {
+            log("hub link up; scheduling catch-up")
+            scheduleDebouncedCatchup()
+        } else if (diff.allLost) {
+            log("hub link down; local changes are kept and republished on reconnect")
         }
         linked = n
         if (r != status.routers || p != status.peers) update { it.copy(routers = r, peers = p) }
@@ -448,6 +459,25 @@ class SyncEngine(
         val l = link ?: return false
         val tStart = System.currentTimeMillis()
         syncStatus.catchUpStarted()
+        // P3: lightweight stat-only scan before catch-up (skipped during initial
+        // seeding so a fresh device fetches/adopts hub state before scanning).
+        if (!core.seeding) {
+            val pre = core.scan()
+            if (pre.publish.isNotEmpty()) {
+                log("pre-catch-up scan found ${pre.publish.size} local change(s)")
+                publishAll(pre.publish)
+                try {
+                    core.saveIfDirty()
+                } catch (e: Throwable) {
+                    syncStatus.note(SyncErrorReason.STATE_NOT_SAVED)
+                    throw e
+                }
+            }
+            if (pre.refusedDeletes.isNotEmpty()) {
+                update { it.copy(lastError = "mass-delete guard: ${pre.refusedDeletes.size} notes vanished at once; deletes not published") }
+            }
+            core.lastScanRefused?.let { r -> update { it.copy(lastError = r) } }
+        }
         val index = try {
             l.fetchIndex(options.queryTimeoutMs)
         } catch (e: Throwable) {
@@ -458,7 +488,17 @@ class SyncEngine(
             update { it.copy(lastCatchUp = "no hub answered the catch-up query") }
             return false
         }
-        val (fetch, republish) = core.planCatchup(index.stamps)
+        val plan = core.planCatchupFull(index.stamps)
+        val fetch = plan.fetch
+        val republish = plan.republish
+        val relay = plan.relay
+        val skipped = plan.skipped
+        for (s in skipped) {
+            log("WARN catch-up: skipping divergence for ${s.path} v${s.version} from ${s.origin} (${s.reason})")
+        }
+        if (skipped.isNotEmpty()) {
+            log("WARN catch-up: ${skipped.size} local > hub divergence(s) skipped")
+        }
         val byPath = index.stamps.associateBy { it.path }
         var applied = 0
         var conflicts = 0
@@ -530,21 +570,30 @@ class SyncEngine(
             publishIncomingAck(ev, a, t0)
             publishAll(a.publish)
         }
-        val out = republish.mapNotNull { core.republish(it) }
-        publishAll(out)
+        val repubOut = republish.mapNotNull { core.republish(it) }
+        val relayOut = relay.mapNotNull { core.relay(it) }
+        publishAll(repubOut + relayOut)
         try {
             core.saveIfDirty()
         } catch (e: Throwable) {
             syncStatus.note(SyncErrorReason.STATE_NOT_SAVED)
             throw e
         }
+        syncStatus.setSkippedDivergence(skipped.size)
         syncStatus.finished(failed, System.currentTimeMillis())
         syncStatus.counts(core.state)
         val elapsed = (System.currentTimeMillis() - tStart) / 1000.0
         val summary = "catch-up: ${index.stamps.size} listed, $fetched fetched, $failed failed in ${"%.1f".format(java.util.Locale.ROOT, elapsed)}s"
-        val msg = "hub ${index.hub}: ${index.stamps.size} stored, fetched ${fetch.size - adopted}, adopted $adopted, applied $applied, conflicts $conflicts, republished ${out.size}"
+        val msg = "hub ${index.hub}: ${index.stamps.size} stored, fetched ${fetch.size - adopted}, adopted $adopted, applied $applied, conflicts $conflicts, republished ${repubOut.size}, relayed ${relayOut.size}, skipped ${skipped.size}"
         log("$summary ($msg)")
-        update { it.copy(lastCatchUp = msg, applied = it.applied + applied, conflicts = it.conflicts + conflicts) }
+        update {
+            it.copy(
+                lastCatchUp = msg,
+                applied = it.applied + applied,
+                conflicts = it.conflicts + conflicts,
+                skippedDivergence = skipped.size,
+            )
+        }
         if (changed.isNotEmpty()) onVaultChanged(changed)
         postNotices(SyncNotices.plan(notes, catchUp = true))
         return true
@@ -643,3 +692,20 @@ fun publishedLine(ev: NoteEvent): String =
 /** `applied <path> vN from <origin> by <writer> (<cause>)[ (delete)]`. */
 fun appliedLine(ev: NoteEvent): String =
     "applied ${ev.path} v${ev.stamp.version} from ${ev.stamp.origin} by ${ev.stamp.writerStr} (${ev.stamp.causeStr})${if (ev.stamp.deleted) " (delete)" else ""}"
+
+/** Tracks connected router Zenoh IDs so any reconnected router (`2 -> 1 -> 2` or `0 -> >0`) triggers catch-up. */
+internal class RouterSetTracker(initial: Set<String> = emptySet()) {
+    private var known: Set<String> = initial.toSet()
+
+    fun update(current: Set<String>): RouterSetDiff {
+        val added = current - known
+        val allLost = current.isEmpty() && known.isNotEmpty()
+        known = current.toSet()
+        return RouterSetDiff(added, allLost)
+    }
+}
+
+internal data class RouterSetDiff(
+    val added: Set<String>,
+    val allLost: Boolean,
+)

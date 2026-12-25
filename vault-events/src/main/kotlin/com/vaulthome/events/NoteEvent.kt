@@ -97,6 +97,7 @@ object Cause {
     const val CONFLICT_COPY = "conflict-copy"
     const val DELETE = "delete"
     const val CATCHUP_REPUBLISH = "catchup-republish"
+    const val CATCHUP_RELAY = "catchup-relay"
     const val SEED = "seed"
 }
 

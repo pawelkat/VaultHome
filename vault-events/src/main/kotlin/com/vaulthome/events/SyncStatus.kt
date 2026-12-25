@@ -37,6 +37,8 @@ data class AgentSyncSnapshot(
     val files: Long? = null,
     /** Reason noted while the current catch-up runs; used if it then fails. */
     val noted: SyncErrorReason? = null,
+    /** Local > hub states skipped during the last catch-up (internal/local only; not advertised in caps). */
+    val skippedDivergence: Long = 0,
 )
 
 /** Thread-safe holder; [SyncEngine] updates it on its worker, the caps queryable reads it on a transport thread. */
@@ -50,6 +52,7 @@ class SyncStatusTracker(startedMs: Long = System.currentTimeMillis()) {
     fun catchUpStarted() = update { it.copy(catchUp = CatchUpState.Running(0, 0), noted = null) }
     fun progress(done: Int, total: Int) = update { it.copy(catchUp = CatchUpState.Running(minOf(done, total).toLong(), total.toLong())) }
     fun finished(failed: Int, atMs: Long) = update { it.copy(catchUp = CatchUpState.Idle, behindHub = failed.toLong(), lastSyncMs = atMs, noted = null) }
+    fun setSkippedDivergence(count: Int) = update { it.copy(skippedDivergence = count.toLong()) }
     /** First reason noted wins. */
     fun note(reason: SyncErrorReason) = update { if (it.noted == null) it.copy(noted = reason) else it }
     fun failed(reason: SyncErrorReason) = update { it.copy(catchUp = CatchUpState.Error(reason), noted = null) }
