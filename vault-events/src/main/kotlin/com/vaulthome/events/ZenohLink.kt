@@ -269,6 +269,9 @@ class ZenohLink private constructor(private val session: Session, private val de
 
     override fun routerCount(): Int = session.info().routersZid().getOrNull()?.size ?: 0
 
+    override fun routerZids(): Set<String> =
+        session.info().routersZid().getOrNull()?.map { it.toString() }?.toSet() ?: emptySet()
+
     override fun peerCount(): Int = session.info().peersZid().getOrNull()?.size ?: 0
 
     override fun close() {

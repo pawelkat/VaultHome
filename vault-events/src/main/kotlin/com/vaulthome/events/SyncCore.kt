@@ -310,7 +310,16 @@ class SyncCore(
      * disk since it was recorded. Another device's edits, deletes and conflict copies are never relayed (that
      * device republishes its own); a tombstone the hub never had is not sent.
      */
-    fun planCatchup(hub: List<Stamp>): Pair<List<String>, List<String>> {
+    /**
+     * Full catch-up plan (Rust `AgentCore::plan_catchup_full`):
+     * - `fetch`: hub newer or unknown here.
+     * - `republish`: own states where hub is older/missing, OR tracked files whose disk content changed
+     *   since recorded (including when `state == hub`, P3).
+     * - `relay`: foreign-origin live states where the hub already holds an older live version (P0).
+     * - `skipped`: local > hub foreign states blocked by anti-resurrection (`h == null`, `h.deleted`,
+     *   or foreign tombstone) for P2 observability.
+     */
+    fun planCatchupFull(hub: List<Stamp>): CatchupPlan {
         val hubMap = hub.associateBy { it.path }
         val fetch = ArrayList<String>()
         for (s in hub) {
@@ -319,19 +328,44 @@ class SyncCore(
             if (mine == null || s.beats(mine)) fetch += s.path
         }
         val republish = ArrayList<String>()
+        val relay = ArrayList<String>()
+        val skipped = ArrayList<SkippedDivergence>()
         for ((p, e) in state.entries) {
             // Tracked before a filter change (rclone conflict files): never sent again.
             if (VaultRules.isIgnored(p)) continue
             val h = hubMap[p]
-            if (h != null && !e.stamp.beats(h)) continue
-            when {
-                changedOnDisk(p, e) -> republish += p
-                e.stamp.origin != device -> {}
-                e.stamp.deleted && h == null -> {}
-                else -> republish += p
+            val hubNewer = h != null && h.beats(e.stamp)
+            if (hubNewer) continue
+            val hubOlder = h == null || e.stamp.beats(h)
+            if (changedOnDisk(p, e)) {
+                republish += p
+                continue
             }
+            if (!hubOlder) continue
+            if (e.stamp.origin != device) {
+                if (h != null && !h.deleted && !e.stamp.deleted) {
+                    relay += p
+                } else {
+                    val reason = when {
+                        e.stamp.deleted -> "foreign-tombstone"
+                        h == null -> "hub-missing-foreign-origin"
+                        h.deleted -> "hub-tombstone-foreign-origin"
+                        else -> "foreign-origin"
+                    }
+                    skipped += SkippedDivergence(p, e.stamp.origin, e.stamp.version, reason)
+                }
+                continue
+            }
+            if (e.stamp.deleted && h == null) continue
+            republish += p
         }
-        return fetch to republish
+        return CatchupPlan(fetch, republish, relay, skipped)
+    }
+
+    /** Backwards-compatible wrapper returning `fetch to republish` (foreign relays are in [planCatchupFull]). */
+    fun planCatchup(hub: List<Stamp>): Pair<List<String>, List<String>> {
+        val plan = planCatchupFull(hub)
+        return plan.fetch to plan.republish
     }
 
     /** Disk differs from the recorded state (cheap stat check; [republish] confirms with the hash). */
@@ -384,9 +418,44 @@ class SyncCore(
         }
     }
 
+    /**
+     * Rebuild a foreign-origin live event for safe descendant relay (P0, Rust `AgentCore::relay`).
+     * Preserves original `origin` and `writer`, sets `cause = Cause.CATCHUP_RELAY`.
+     * Never relays tombstones; if disk changed since recorded, treats it as a local change via [onLocal].
+     */
+    fun relay(rel: String): NoteEvent? {
+        if (VaultRules.isIgnored(rel)) return null
+        val recorded = state.stamp(rel) ?: return null
+        if (recorded.deleted) return null
+        if (recorded.origin == device) return republish(rel)
+        val st = recorded.copy(cause = Cause.CATCHUP_RELAY)
+        val disk = fs.read(rel)
+        return when {
+            disk is Disk.Present && disk.sha256 == st.sha256 -> NoteEvent(FORMAT_VERSION, st, disk.bytes)
+            disk is Disk.Skipped -> null
+            else -> onLocal(rel)
+        }
+    }
+
     companion object {
         const val DEFAULT_MAX_DELETE = 50
         const val DEFAULT_MIN_FILES = 3
         const val DEFAULT_PROGRAM = "vaulthome"
     }
 }
+
+/** A local > hub state skipped during catch-up (e.g. blocked by anti-resurrection, P2). */
+data class SkippedDivergence(
+    val path: String,
+    val origin: String,
+    val version: Long,
+    val reason: String,
+)
+
+/** Full result of [SyncCore.planCatchupFull]. */
+data class CatchupPlan(
+    val fetch: List<String>,
+    val republish: List<String>,
+    val relay: List<String>,
+    val skipped: List<SkippedDivergence>,
+)

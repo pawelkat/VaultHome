@@ -252,33 +252,83 @@ class SyncCoreTest {
         assertEquals(Cause.CATCHUP_REPUBLISH, again.stamp.cause)
     }
 
-    /** TowerX case (Rust `catchup_never_relays_other_devices_states`). */
+    /** P0 + P2: safe descendant relay + all 3 anti-resurrection invariants + skipped divergence list. */
     @Test
-    fun catchUpNeverRelaysOtherDevicesStates() {
+    fun catchUpSafeDescendantRelayAndAntiResurrection() {
         val dir = tmp.newFolder("relay")
         val c = core(dir, "towerx")
+        // 1. Live foreign descendant of older live hub entry -> RELAYED (P0).
         val ep2 = NoteEvent.put("app/endpoints.json", "v2".toByteArray(), "s24", 2, null, 10)
         val ep3 = NoteEvent.put("app/endpoints.json", "v3".toByteArray(), "s24", 3, ep2.stamp.sha256, 20)
+            .by("s24/vaulthome", Cause.LOCAL_EDIT)
+        // 2. Foreign live state with h == null -> BLOCKED.
         val copy = NoteEvent.put("Daily/p (conflict nitro5 2026-11-18).jpg", "jpg".toByteArray(), "s24", 1, null, 30)
+        // 3. Foreign tombstone -> BLOCKED even when hub has older live entry.
         val t1 = NoteEvent.put("Notes/zz test.md", "t".toByteArray(), "box", 2, null, 40)
         val t3 = NoteEvent.delete("Notes/zz test.md", "box", 3, t1.stamp.sha256, 50)
-        for (ev in listOf(ep3, copy, t1, t3)) c.onIncoming(ev)
+        // 4. Foreign live state beating hub tombstone (h.deleted) -> BLOCKED.
+        val hDel = NoteEvent.delete("Notes/purged.md", "box", 1, null, 10)
+        val fLive = NoteEvent.put("Notes/purged.md", "back".toByteArray(), "s24", 2, null, 60)
+
+        for (ev in listOf(ep3, copy, t1, t3, fLive)) c.onIncoming(ev)
         assertTrue(File(dir, "Daily/p (conflict nitro5 2026-11-18).jpg").exists())
-        val hub = listOf(ep2.stamp)
-        val (fetch, republish) = c.planCatchup(hub)
-        assertTrue(fetch.isEmpty())
-        assertTrue("relayed $republish", republish.isEmpty())
+        val hub = listOf(ep2.stamp, t1.stamp, hDel.stamp)
+        val plan = c.planCatchupFull(hub)
+        assertTrue(plan.fetch.isEmpty())
+        assertTrue("unexpected republish ${plan.republish}", plan.republish.isEmpty())
+        assertEquals(listOf("app/endpoints.json"), plan.relay)
+        assertEquals(3, plan.skipped.size)
+        val reasons = plan.skipped.associate { it.path to it.reason }
+        assertEquals("hub-missing-foreign-origin", reasons["Daily/p (conflict nitro5 2026-11-18).jpg"])
+        assertEquals("foreign-tombstone", reasons["Notes/zz test.md"])
+        assertEquals("hub-tombstone-foreign-origin", reasons["Notes/purged.md"])
+
+        // relay() preserves original origin and writer, sets cause = catchup-relay.
+        val relayed = c.relay("app/endpoints.json")!!
+        assertEquals("s24", relayed.stamp.origin)
+        assertEquals("s24/vaulthome", relayed.stamp.writer)
+        assertEquals(Cause.CATCHUP_RELAY, relayed.stamp.cause)
+        assertEquals(3L, relayed.stamp.version)
+        assertArrayEquals("v3".toByteArray(), relayed.content)
+
+        // republish() still refuses unchanged foreign states, and relay() refuses tombstones.
         assertNull(c.republish("app/endpoints.json"))
         assertNull(c.republish("Notes/zz test.md"))
+        assertNull(c.relay("Notes/zz test.md"))
+
         // Edited here since: ours to publish, as a new version from this device.
         Thread.sleep(5)
         dir.put("app/endpoints.json", "towerx edit")
         File(dir, "app/endpoints.json").setLastModified(System.currentTimeMillis() + 2_000)
-        assertEquals(listOf("app/endpoints.json"), c.planCatchup(hub).second)
+        val plan2 = c.planCatchupFull(hub)
+        assertEquals(listOf("app/endpoints.json"), plan2.republish)
+        assertTrue(plan2.relay.isEmpty())
         val ev = c.republish("app/endpoints.json")!!
         assertEquals("towerx", ev.stamp.origin)
         assertEquals(4L, ev.stamp.version)
         assertEquals("towerx/external", ev.stamp.writer)
+    }
+
+    /** P3: external edit on disk when state == hub is still queued for republish. */
+    @Test
+    fun catchUpPlanPicksUpExternalDiskEditWhenStateEqualsHub() {
+        val dir = tmp.newFolder("p3")
+        val c = core(dir, "s24")
+        dir.put("Notes/ext.md", "v1")
+        val v1 = c.onLocal("Notes/ext.md")!!
+        val plan0 = c.planCatchupFull(listOf(v1.stamp))
+        assertTrue(plan0.fetch.isEmpty() && plan0.republish.isEmpty() && plan0.relay.isEmpty())
+
+        Thread.sleep(5)
+        dir.put("Notes/ext.md", "v2 external")
+        File(dir, "Notes/ext.md").setLastModified(System.currentTimeMillis() + 2_000)
+        val plan1 = c.planCatchupFull(listOf(v1.stamp))
+        assertTrue(plan1.fetch.isEmpty())
+        assertEquals(listOf("Notes/ext.md"), plan1.republish)
+        val ev = c.republish("Notes/ext.md")!!
+        assertEquals(2L, ev.stamp.version)
+        assertEquals("s24", ev.stamp.origin)
+        assertArrayEquals("v2 external".toByteArray(), ev.content)
     }
 
     @Test
