@@ -87,7 +87,13 @@ object ZorgOntologyAssets {
         val consumed = HashSet<String>()
         val files = ArrayList<OntologySourceFile>(bundled.size)
         for (b in bundled) {
+            val base = b.name.substringAfterLast('/')
             val hit = vaultNames(b.name).firstNotNullOfOrNull { n -> vault[n]?.let { n to it } }
+                ?: if (b.name.startsWith("instances/")) {
+                    vault.keys.sorted()
+                        .firstOrNull { isPartitionedInstance(it) && it.startsWith("Ontology/instances/zones/") && it.endsWith("/$base") && vault[it] != null }
+                        ?.let { it to vault.getValue(it)!! }
+                } else null
             when {
                 hit == null -> files += b
                 ZORG_MARK in hit.second -> {
