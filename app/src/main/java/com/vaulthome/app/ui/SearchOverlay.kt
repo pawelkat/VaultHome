@@ -145,7 +145,12 @@ fun SearchScaffold(
         when (item) {
             is com.vaulthome.app.search.HistoryItem.Session -> {
                 if (!askMode) askVm.modeChanged()
-                askStore.update { it.copy(askMode = true) }
+                askStore.update { cur ->
+                    cur.copy(
+                        askMode = true,
+                        agentWorkerId = if (item.session.turns.isNotEmpty()) item.session.agentWorker else cur.agentWorkerId,
+                    )
+                }
                 askVm.openSession(item.session.id)
                 focusManager.clearFocus(force = true)
             }
@@ -351,62 +356,23 @@ fun SearchScaffold(
                 historyMod.background(Color(0x99000000))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showHistory = false },
             )
-            Column(
-                Modifier.then(if (fieldAtBottom) Modifier.align(Alignment.BottomStart).padding(bottom = 72.dp) else Modifier.offset { IntOffset(0, top) })
-                    .padding(horizontal = 16.dp).fillMaxWidth()
-                    .heightIn(max = 480.dp)
-                    .background(Color(0xFF1A1A1A), RoundedCornerShape(12.dp)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("History", color = Color(0xFFE6E6E6), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    if (historyItems.isNotEmpty()) {
-                        androidx.compose.material3.TextButton(onClick = { historyStore.clear(); askVm.clearSessions() }) {
-                            Text("Clear", color = Color(0xFF8A8A8A))
-                        }
-                    }
-                }
-                if (historyItems.isEmpty()) {
-                    Text("No search or Ask history yet.", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.bodySmall)
-                } else {
-                    val now = System.currentTimeMillis()
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(historyItems, key = { it.key }) { item ->
-                            Row(
-                                Modifier.fillMaxWidth().background(Color(0xFF242424), RoundedCornerShape(8.dp))
-                                    .clickable { replay(item) }.padding(10.dp)
-                                    .testTag("history:" + item.key),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                when (item) {
-                                    is com.vaulthome.app.search.HistoryItem.Session -> {
-                                        Icon(ChatBubbleIcon, contentDescription = "Session", tint = Color(0xFF9BC4F0), modifier = Modifier.size(20.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                if (item.active) "Session · current" else "Session",
-                                                color = Color(0xFF9BC4F0), style = MaterialTheme.typography.labelSmall,
-                                            )
-                                            Text(item.session.title, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                com.vaulthome.app.search.HistoryItems.sessionSubtitle(item.session, now),
-                                                color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        }
-                                    }
-                                    is com.vaulthome.app.search.HistoryItem.Search -> {
-                                        Icon(Icons.Filled.Search, contentDescription = "Search", tint = Color(0xFF8A8A8A), modifier = Modifier.size(20.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text("Search", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall)
-                                            Text(item.entry.text, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            HistorySessionsPanel(
+                items = historyItems,
+                askMode = askMode,
+                askEnabled = askSettings.askEnabled,
+                chatIcon = ChatBubbleIcon,
+                onReplay = replay,
+                onNewSession = {
+                    showHistory = false
+                    if (!askMode) askVm.modeChanged()
+                    askStore.update { it.copy(askMode = true) }
+                    askVm.newChat()
+                    focusManager.clearFocus(force = true)
+                },
+                onDeleteSession = askVm::deleteSession,
+                onClearAll = { historyStore.clear(); askVm.clearSessions() },
+                modifier = if (fieldAtBottom) Modifier.align(Alignment.BottomStart).padding(bottom = 72.dp) else Modifier.offset { IntOffset(0, top) },
+            )
         }
     }
 }

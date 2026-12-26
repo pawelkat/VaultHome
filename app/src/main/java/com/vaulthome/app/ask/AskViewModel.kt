@@ -306,6 +306,17 @@ class AskViewModel(app: Application) : AndroidViewModel(app) {
         if (flow.value.turns.isEmpty()) { onQuestionChange(s.turns.last().question); ask() }
     }
 
+    /** Delete one persisted session. If it was the active session, reset the active thread view. */
+    fun deleteSession(id: String) {
+        val wasActive = sessions.state.value.activeId == id || flow.value.sessionId == id
+        if (wasActive) {
+            job?.cancel()
+            dropAgent()
+        }
+        sessions.delete(id)
+        if (wasActive) flow.value = AskUiState()
+    }
+
     fun clearSessions() {
         job?.cancel()
         dropAgent()

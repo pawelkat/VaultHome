@@ -9,6 +9,18 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Lifecycle status of a resumable session, aligned with vault:SessionStatus individuals in vault-ontology. */
+enum class AgentSessionStatus(val ontologyValue: String, val label: String) {
+    Active("SessionActive", "Active"),
+    Paused("SessionPaused", "Paused"),
+    Completed("SessionCompleted", "Completed"),
+    Failed("SessionFailed", "Failed");
+
+    companion object {
+        fun fromOntology(raw: String?): AgentSessionStatus? = entries.firstOrNull { it.ontologyValue == raw }
+    }
+}
+
 /** One Ask chat thread: questions and answers in order. [title] is the first question, trimmed. */
 data class AskSession(
     val id: String,
@@ -18,9 +30,47 @@ data class AskSession(
     /** Coding-agent worker this thread talks to and the agent session to continue (sessionRef); null = none yet. */
     val agentWorker: String? = null,
     val agentSessionRef: String? = null,
+    /** Ontology-aligned session status (vault:SessionStatus). */
+    val status: AgentSessionStatus = AgentSessionStatus.Paused,
 ) {
     val title: String get() = AskSessions.title(turns.firstOrNull()?.question.orEmpty())
     val turnCount: Int get() = turns.size
+
+    fun displayStatus(active: Boolean): AgentSessionStatus = when {
+        active -> AgentSessionStatus.Active
+        status == AgentSessionStatus.Active -> AgentSessionStatus.Paused
+        else -> status
+    }
+
+    /** Target worker or model/host label from the latest turn, if any. */
+    val modelOrWorker: String?
+        get() = agentWorker ?: when (val o = turns.lastOrNull()?.outcome) {
+            is AskOutcome.Nitro -> o.host.ifBlank { null } ?: o.model?.ifBlank { null }
+            is AskOutcome.Local -> "Local"
+            is AskOutcome.Agent -> o.worker
+            is AskOutcome.SearchOnly -> "Search only"
+            null -> null
+        }
+
+    /** Compact preview of the latest answer or question for the session list. */
+    val lastSnippet: String?
+        get() {
+            val last = turns.lastOrNull() ?: return null
+            val raw = when (val o = last.outcome) {
+                is AskOutcome.Nitro -> o.answer
+                is AskOutcome.Local -> o.answer
+                is AskOutcome.Agent -> o.answer.ifBlank { o.reason.orEmpty() }
+                is AskOutcome.SearchOnly -> o.nitroDetail
+                null -> last.question
+            }
+            val one = raw.replace(Regex("\\s+"), " ").trim()
+            if (one.isEmpty()) return null
+            return if (one.length <= 90) one else one.take(89).trimEnd() + "…"
+        }
+
+    /** Compact display form of the ontology sessionRef (e.g. first 8 chars of a UUID). */
+    val shortSessionRef: String?
+        get() = agentSessionRef?.let { if (it.length <= 14) it else it.take(8) + "…" }
 }
 
 /** All sessions plus the active one (the thread new questions append to). */
@@ -40,24 +90,48 @@ object AskSessions {
 
     private fun sorted(list: List<AskSession>) = list.sortedByDescending { it.updatedAt }.take(CAP)
 
+    private fun statusForTurn(turn: AskTurn): AgentSessionStatus = when (val o = turn.outcome) {
+        is AskOutcome.Agent -> if (o.ok) AgentSessionStatus.Active else AgentSessionStatus.Failed
+        is AskOutcome.SearchOnly -> AgentSessionStatus.Failed
+        is AskOutcome.Local -> if (o.searchError != null && o.answer.isBlank()) AgentSessionStatus.Failed else AgentSessionStatus.Active
+        else -> AgentSessionStatus.Active
+    }
+
+    private fun pauseOthers(sessions: List<AskSession>, activeId: String?): List<AskSession> =
+        sessions.map { s ->
+            if (s.id != activeId && s.status == AgentSessionStatus.Active) s.copy(status = AgentSessionStatus.Paused) else s
+        }
+
     /** Append a turn to the active session, or start one when none is active. */
     fun append(doc: AskSessionsDoc, turn: AskTurn, now: Long, newId: () -> String): AskSessionsDoc {
         val cur = doc.active
+        val st = statusForTurn(turn)
         val next = when {
-            cur == null -> AskSession(newId(), now, now, listOf(turn))
+            cur == null -> AskSession(newId(), now, now, listOf(turn), status = st)
             // A migrated single-turn session (no stored answer) re-asked: fill that turn instead of duplicating it.
             cur.turns.last().outcome == null && cur.turns.last().question == turn.question ->
-                cur.copy(updatedAt = now, turns = cur.turns.dropLast(1) + turn)
-            else -> cur.copy(updatedAt = now, turns = cur.turns + turn)
+                cur.copy(updatedAt = now, turns = cur.turns.dropLast(1) + turn, status = st)
+            else -> cur.copy(updatedAt = now, turns = cur.turns + turn, status = st)
         }
-        return doc.copy(sessions = sorted(doc.sessions.filter { it.id != next.id } + next), activeId = next.id)
+        val others = pauseOthers(doc.sessions.filter { it.id != next.id }, next.id)
+        return doc.copy(sessions = sorted(others + next), activeId = next.id)
     }
 
-    /** "New session": nothing active; the next question creates a session. */
-    fun startNew(doc: AskSessionsDoc) = doc.copy(activeId = null)
+    /** "New session": pauses the current session so nothing is active; the next question creates a session. */
+    fun startNew(doc: AskSessionsDoc) = doc.copy(sessions = pauseOthers(doc.sessions, null), activeId = null)
 
-    /** Reopen a session from history; later questions continue it. Unknown ids leave the doc unchanged. */
-    fun reopen(doc: AskSessionsDoc, id: String) = if (doc.sessions.any { it.id == id }) doc.copy(activeId = id) else doc
+    /** Reopen a session from history; pauses the previous active one and marks this one active. Unknown ids leave the doc unchanged. */
+    fun reopen(doc: AskSessionsDoc, id: String): AskSessionsDoc {
+        if (doc.sessions.none { it.id == id }) return doc
+        val updated = doc.sessions.map { s ->
+            when {
+                s.id == id -> s.copy(status = AgentSessionStatus.Active)
+                s.status == AgentSessionStatus.Active -> s.copy(status = AgentSessionStatus.Paused)
+                else -> s
+            }
+        }
+        return doc.copy(sessions = updated, activeId = id)
+    }
 
     fun delete(doc: AskSessionsDoc, id: String) =
         doc.copy(sessions = doc.sessions.filter { it.id != id }, activeId = doc.activeId.takeIf { it != id })
@@ -108,7 +182,7 @@ object AskSessionCodec {
     }
 
     private fun session(s: AskSession) = JSONObject().put("id", s.id).put("created", s.createdAt).put("updated", s.updatedAt)
-        .put("aw", s.agentWorker ?: JSONObject.NULL).put("ar", s.agentSessionRef ?: JSONObject.NULL)
+        .put("aw", s.agentWorker ?: JSONObject.NULL).put("ar", s.agentSessionRef ?: JSONObject.NULL).put("st", s.status.ontologyValue)
         .put("turns", JSONArray().apply { s.turns.forEach { t -> put(JSONObject().put("q", t.question).put("out", t.outcome?.let(::outcome) ?: JSONObject.NULL)) } })
 
     private fun session(o: JSONObject): AskSession? {
@@ -120,7 +194,8 @@ object AskSessionCodec {
             AskTurn(q, if (t.isNull("out")) null else t.optJSONObject("out")?.let { runCatching { outcome(it) }.getOrNull() })
         }
         if (turns.isEmpty()) return null
-        return AskSession(id, o.optLong("created"), o.optLong("updated"), turns, o.str("aw"), o.str("ar"))
+        val st = AgentSessionStatus.fromOntology(o.str("st")) ?: AgentSessionStatus.Paused
+        return AskSession(id, o.optLong("created"), o.optLong("updated"), turns, o.str("aw"), o.str("ar"), st)
     }
 
     private fun cites(c: List<Citation>) = JSONArray().apply { c.forEach { put(JSONObject().put("p", it.path).put("h", it.heading).put("s", it.snippet)) } }

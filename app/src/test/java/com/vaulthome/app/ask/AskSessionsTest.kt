@@ -126,4 +126,61 @@ class AskSessionsTest {
         assertEquals("2 turns · 1 min ago", HistoryItems.sessionSubtitle(sess.session, 50 + 90_000))
         assertEquals("1 turn · just now", HistoryItems.sessionSubtitle(sess.session.copy(turns = sess.session.turns.take(1)), 50))
     }
+
+    @Test fun sessionStatusTransitionsAndOntologyRoundTrip() {
+        val cache = Mem()
+        val t = longArrayOf(1000)
+        val r = repo(cache, t)
+        r.append(AskTurn("q1", nitro))
+        assertEquals(AgentSessionStatus.Active, r.state.value.active!!.status)
+        r.startNew()
+        assertEquals(AgentSessionStatus.Paused, r.state.value.sessions.single().status)
+        t[0] = 2000
+        r.append(AskTurn("q2", only))
+        assertEquals(AgentSessionStatus.Failed, r.state.value.active!!.status)
+        r.reopen("s1")
+        assertEquals(AgentSessionStatus.Active, r.state.value.active!!.status)
+        // Round-trip through AskSessionCodec using ontology values
+        val reloaded = repo(cache).state.value
+        assertEquals(AgentSessionStatus.Active, reloaded.sessions.first { it.id == "s1" }.status)
+        assertEquals(AgentSessionStatus.Failed, reloaded.sessions.first { it.id == "s2" }.status)
+        assertEquals("SessionActive", AgentSessionStatus.Active.ontologyValue)
+        assertEquals("SessionPaused", AgentSessionStatus.Paused.ontologyValue)
+        assertEquals("SessionCompleted", AgentSessionStatus.Completed.ontologyValue)
+        assertEquals("SessionFailed", AgentSessionStatus.Failed.ontologyValue)
+    }
+
+    @Test fun sessionMetadataHelpersAndHistoryFilter() {
+        val r = repo()
+        r.append(AskTurn("Check router", nitro))
+        r.setAgent("s1", "latitude-grok", "01a22ce4-f0ab-73a0-a495-c150dfc5e881")
+        val s = r.state.value.active!!
+        assertEquals("latitude-grok", s.modelOrWorker)
+        assertEquals("A1", s.lastSnippet)
+        assertEquals("01a22ce4…", s.shortSessionRef)
+        val items = HistoryItems.merge(
+            listOf(HistoryEntry("find", QueryMode.Search, 500)),
+            r.state.value.sessions,
+            r.state.value.activeId,
+        )
+        assertEquals(1, com.vaulthome.app.ui.HistoryFilterLogic.filter(items, com.vaulthome.app.ui.HistoryFilter.Sessions).size)
+        assertEquals(1, com.vaulthome.app.ui.HistoryFilterLogic.filter(items, com.vaulthome.app.ui.HistoryFilter.Searches).size)
+        assertEquals(2, com.vaulthome.app.ui.HistoryFilterLogic.filter(items, com.vaulthome.app.ui.HistoryFilter.All).size)
+        assertEquals(com.vaulthome.app.ui.HistoryFilter.Sessions, com.vaulthome.app.ui.HistoryFilterLogic.defaultFilter(askMode = true, askEnabled = true))
+        assertEquals(com.vaulthome.app.ui.HistoryFilter.All, com.vaulthome.app.ui.HistoryFilterLogic.defaultFilter(askMode = false, askEnabled = true))
+    }
+
+    @Test fun callbackAndResultNoteParseOntologySessionRef() {
+        val cbJson = """{"@type":"DoorbellCallback","id":"req-1","from":"latitude-grok","status":"Done","resultRef":"Agents/Results/2026-12/req-1.md","sessionRef":"01a22ce4-f0ab-73a0-a495-c150dfc5e881","ts":"2026-12-26T14:20:00+01:00"}"""
+        val cb = Doorbell.parseCallback(cbJson)!!
+        assertEquals("01a22ce4-f0ab-73a0-a495-c150dfc5e881", cb.sessionRef)
+        val job = AgentJob(id = "req-1", workerId = "latitude-grok", device = "latitude", prompt = "hi", sessionRef = null, startedMs = 1L, updatedMs = 1L)
+        val afterCb = AgentJobs.applyCallback(job, cb, 2L)
+        assertEquals("01a22ce4-f0ab-73a0-a495-c150dfc5e881", afterCb.sessionId)
+
+        val noteWithSessionRef = "---\nid: req-1\nstatus: Done\nsessionRef: sess-onto-42\n---\n\nAll good."
+        assertEquals("sess-onto-42", AgentResultNote.parse(noteWithSessionRef)!!.agentSession)
+        val noteWithGrokSession = "---\nid: req-2\nstatus: Done\ngrok_session: 01a22ce4-f0ab-73a0-a495-c150dfc5e881\n---\n\nDone."
+        assertEquals("01a22ce4-f0ab-73a0-a495-c150dfc5e881", AgentResultNote.parse(noteWithGrokSession)!!.agentSession)
+    }
 }
