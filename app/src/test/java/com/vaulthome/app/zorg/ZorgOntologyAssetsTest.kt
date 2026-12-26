@@ -73,4 +73,15 @@ class ZorgOntologyAssetsTest {
         assertTrue(afterPrune.files.none { it.name == "instances/zones/pawel/private.ttl" })
         assertEquals(zoneSimon, afterPrune.files.single { it.name == "instances/zones/simon-infra/box.ttl" }.text)
     }
+
+    @Test fun zonePartitionedBundledFileReplacesWithoutDuplicate() {
+        val zoneControlPaths = bundled.single { it.name == "instances/zorg-controlpaths.ttl" }.text + "\n# pawel zone edit\n"
+        val o = ZorgOntologyAssets.overlay(
+            bundled,
+            mapOf("Ontology/instances/zones/pawel/zorg-controlpaths.ttl" to zoneControlPaths),
+        )
+        assertEquals(listOf("Ontology/instances/zones/pawel/zorg-controlpaths.ttl"), o.replaced)
+        assertEquals(zoneControlPaths, o.files.single { it.name == "instances/zorg-controlpaths.ttl" }.text)
+        assertTrue(o.files.none { it.name == "instances/zones/pawel/zorg-controlpaths.ttl" })
+    }
 }

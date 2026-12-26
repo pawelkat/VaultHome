@@ -57,9 +57,11 @@ class OntologyLayoutsTest {
 
     @Test fun termFilesInBothLayouts() {
         for (p in listOf("Ontology/core.ttl", "Ontology/devices.ttl", "Ontology/ontology/core.ttl",
-            "Ontology/instances/devices.ttl", "Ontology/instances/zorg.ttl", "Ontology/shapes/inventory.shacl.ttl"))
+            "Ontology/instances/devices.ttl", "Ontology/instances/zorg.ttl", "Ontology/shapes/inventory.shacl.ttl",
+            "Ontology/instances/shared/devices.ttl", "Ontology/instances/shared/security.ttl",
+            "Ontology/instances/zones/pawel/zorg-controlpaths.ttl", "Ontology/instances/zones/simon-infra/box.ttl"))
             assertTrue(p, CapsOntologyLoader.isTermFile(p))
-        for (p in listOf("Ontology/findings/zorg-drift.ttl", "Ontology/instances/deep/x.ttl", "Notes/core.ttl", "Ontology/readme.md"))
+        for (p in listOf("Ontology/findings/zorg-drift.ttl", "Ontology/instances/deep/x.ttl", "Ontology/instances/zones/pawel/.hidden.ttl", "Ontology/instances/zones/x.ttl", "Notes/core.ttl", "Ontology/readme.md"))
             assertFalse(p, CapsOntologyLoader.isTermFile(p))
     }
 

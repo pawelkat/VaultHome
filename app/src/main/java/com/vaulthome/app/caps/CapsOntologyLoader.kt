@@ -72,7 +72,17 @@ object CapsOntologyLoader {
     fun isTermFile(path: String): Boolean {
         val parts = path.split('/')
         if (!path.endsWith(".ttl") || parts.firstOrNull() != "Ontology") return false
-        return parts.size == 2 || (parts.size == 3 && parts[1] in TERM_DIRS)
+        if (parts.any { it.isEmpty() || it == "." || it == ".." || it.startsWith(".") }) return false
+        if (parts.size == 2 || (parts.size == 3 && parts[1] in TERM_DIRS)) return true
+        // Partitioned ABox instances: Ontology/instances/shared/*.ttl and Ontology/instances/zones/<slug>/*.ttl
+        if (parts.size >= 4 && parts[1] == "instances") {
+            return when (parts[2]) {
+                "shared" -> parts.size == 4
+                "zones" -> parts.size >= 5
+                else -> false
+            }
+        }
+        return false
     }
 
     /** Subfolders of the vault `Ontology/` folder that hold ontology files, in both vault copy layouts. */
