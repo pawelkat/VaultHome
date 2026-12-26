@@ -7,6 +7,13 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Result of an explicit user-confirmed delete through [SyncEngine.deleteNotes]. */
+data class DeleteResult(
+    val deleted: List<String> = emptyList(),
+    val published: Int = 0,
+    val failed: Map<String, String> = emptyMap(),
+)
+
 /** What Settings shows about event sync. */
 data class EngineStatus(
     val phase: Phase = Phase.STOPPED,
@@ -150,6 +157,47 @@ class SyncEngine(
                 core.saveIfDirty()
             }
         }
+    }
+
+    /**
+     * Explicitly delete local vault paths on the worker thread (bypasses [SyncCore.maxDelete] because the user
+     * confirmed these paths), record each tombstone as `<device>/vaulthome` (`delete`), publish immediately when
+     * connected, and notify [onVaultChanged].
+     */
+    fun deleteNotes(paths: Collection<String>): DeleteResult {
+        val unique = paths.map { it.trimStart('/') }.filter { it.isNotEmpty() }.distinct()
+        if (unique.isEmpty()) return DeleteResult()
+        if (stopped) return DeleteResult(failed = unique.associateWith { "event sync is stopped" })
+        return worker.submit<DeleteResult> {
+            val deleted = ArrayList<String>()
+            val events = ArrayList<NoteEvent>()
+            val failed = LinkedHashMap<String, String>()
+            for (rel in unique) {
+                if (!VaultKey.isValid(rel) || VaultRules.isIgnored(rel)) {
+                    failed[rel] = "invalid or ignored vault path"
+                    continue
+                }
+                try {
+                    core.noteOwnWrite(rel, null)
+                    core.fs.remove(rel)
+                    core.onLocal(rel)?.let { events += it }
+                    deleted += rel
+                } catch (e: Throwable) {
+                    failed[rel] = e.message ?: e.javaClass.simpleName
+                }
+            }
+            core.saveIfDirty()
+            val publishedCount = if (link != null) {
+                publishAll(events)
+                events.size
+            } else {
+                0
+            }
+            if (deleted.isNotEmpty()) {
+                runCatching { onVaultChanged(deleted) }
+            }
+            DeleteResult(deleted = deleted, published = publishedCount, failed = failed)
+        }.get()
     }
 
     /** Query [selector] on the current session from the caller's thread; `null` = not connected or no reply. */

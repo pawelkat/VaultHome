@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
             val showDevices by com.vaulthome.app.devices.DevicesNav.open.collectAsStateWithLifecycle()
             val showProviders by com.vaulthome.app.ask.ProvidersNav.open.collectAsStateWithLifecycle()
             val showGraph by com.vaulthome.app.ui.GraphNav.open.collectAsStateWithLifecycle()
+            val showNotes by com.vaulthome.app.notes.NotesNav.open.collectAsStateWithLifecycle()
             val pickVaultTree = {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                     addFlags(
@@ -117,6 +118,9 @@ class MainActivity : ComponentActivity() {
                 // Home stays in a saveable slot so its note back stack & scroll survive Settings.
                 val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 when {
+                    showNotes -> com.vaulthome.app.ui.NotesBrowserScreen(
+                        onBack = { com.vaulthome.app.notes.NotesNav.hide() },
+                    )
                     showGraph -> com.vaulthome.app.ui.GraphScreen(
                         onBack = { com.vaulthome.app.ui.GraphNav.hide() },
                         onOpenFile = { path ->
