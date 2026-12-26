@@ -175,6 +175,23 @@ class VaultGraphSync(
 
     fun backendOrNull(): VaultGraphBackend? = synchronized(lock) { backend }
 
+    /** Folder of the graph snapshot in the app cache; the class diagram cache lives beside it. */
+    val cacheDir: File? get() = snapshotFile.parentFile
+
+    /**
+     * Run [block] on the loaded store while holding the sync lock, so a concurrent sync or Rebuild cannot change
+     * the store in between. Returns null when the store is not open yet.
+     */
+    fun <T : Any> withBackend(block: (VaultGraphBackend) -> T): T? = synchronized(lock) { backend?.let(block) }
+
+    /**
+     * Fingerprint of the loaded graph for the class diagram cache: the sorted `path -> sha256` of every loaded
+     * file (see [ClassDiagramFingerprint]). Null when the store is not open yet.
+     */
+    fun diagramFingerprint(): String? = withBackend { b ->
+        ClassDiagramFingerprint.of(b.loadedFiles().map { it.path to (b.fileHash(it.path) ?: "") })
+    }
+
     /** Incremental sync (restores the snapshot on the first call of the process). */
     fun sync(onStage: (String) -> Unit = {}): VaultGraphResult = synchronized(lock) {
         val t0 = nowNanos()
@@ -193,6 +210,7 @@ class VaultGraphSync(
         val t0 = nowNanos()
         onStage("Rebuilding from the vault…")
         snapshotFile.delete()
+        ClassDiagramCache.invalidateShared(snapshotFile.parentFile)
         mtimeFile.delete()
         errors.clear()
         val b = provider.create()

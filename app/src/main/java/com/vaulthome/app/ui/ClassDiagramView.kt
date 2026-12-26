@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
@@ -69,6 +70,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vaulthome.app.graph.ClassDiagram
+import com.vaulthome.app.graph.CachedClassDiagram
+import com.vaulthome.app.graph.ClassDiagramCache
+import com.vaulthome.app.graph.ClassDiagramFingerprint
+import com.vaulthome.app.graph.ClassDiagramSource
 import com.vaulthome.app.graph.ClassDiagramExtractor
 import com.vaulthome.app.graph.ClassDiagramLayout
 import com.vaulthome.app.graph.ClassDiagramLoader
@@ -161,19 +166,39 @@ fun ClassDiagramView(
     onInspectFile: (String) -> Unit = {},
     previewDiagram: ClassDiagram? = null,
 ) {
-    var diagram by remember { mutableStateOf(previewDiagram) }
+    // Process-level + disk cache: a diagram built earlier in this process is shown at once (tab switch, coming
+    // back to the Graph page); the effect below only rebuilds it when the graph fingerprint changed.
+    val appCtx = LocalContext.current.applicationContext
+    val cache = remember(sync) {
+        if (previewDiagram != null) null
+        else ClassDiagramCache.shared(sync?.cacheDir ?: java.io.File(appCtx.cacheDir, VaultGraphSync.DIR))
+    }
+    val peeked = remember(cache) { cache?.peek() }
+    var diagram by remember { mutableStateOf(previewDiagram ?: peeked?.load?.diagram) }
+    var fingerprint by remember { mutableStateOf(peeked?.fingerprint) }
     var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(previewDiagram == null) }
+    var loading by remember { mutableStateOf(previewDiagram == null && peeked == null) }
     LaunchedEffect(sync, reloadKey, previewDiagram) {
         if (previewDiagram != null) { diagram = previewDiagram; loading = false; return@LaunchedEffect }
         if (sync == null) { loading = false; error = "The graph is not available."; return@LaunchedEffect }
-        loading = true
-        val r = withContext(Dispatchers.IO) {
+        if (diagram == null) loading = true
+        val cached = withContext(Dispatchers.IO) {
             if (sync.backendOrNull() == null) runCatching { sync.sync() }
-            ClassDiagramLoader.load(sync.backendOrNull())
+            // Under the sync lock, so the fingerprint and the extracted triples describe the same store.
+            sync.withBackend { b ->
+                val fp = ClassDiagramFingerprint.of(b.loadedFiles().map { it.path to (b.fileHash(it.path) ?: "") })
+                if (cache != null) cache.getOrBuild(fp) { ClassDiagramLoader.load(b) }
+                else CachedClassDiagram(fp, ClassDiagramLoader.load(b), ClassDiagramSource.BUILT)
+            }
         }
-        diagram = r.diagram
-        error = r.error
+        if (cached == null) {
+            if (diagram == null) diagram = ClassDiagram.EMPTY
+            error = "The graph is not loaded yet."
+        } else {
+            diagram = cached.load.diagram
+            fingerprint = cached.fingerprint
+            error = cached.load.error
+        }
         loading = false
     }
 
@@ -189,11 +214,17 @@ fun ClassDiagramView(
         Text(error ?: "No ontology classes in the graph. Sync the vault, then reload.", color = if (error != null) Color(0xFFE57373) else Muted, modifier = Modifier.padding(12.dp))
         return
     }
-    DiagramContent(d, sync, onOpenFile)
+    DiagramContent(d, sync, onOpenFile, cache, fingerprint)
 }
 
 @Composable
-private fun DiagramContent(d: ClassDiagram, sync: VaultGraphSync?, onOpenFile: (String) -> Unit) {
+private fun DiagramContent(
+    d: ClassDiagram,
+    sync: VaultGraphSync?,
+    onOpenFile: (String) -> Unit,
+    cache: ClassDiagramCache? = null,
+    fingerprint: String? = null,
+) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(DiagramFilter.ALL) }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -201,7 +232,10 @@ private fun DiagramContent(d: ClassDiagram, sync: VaultGraphSync?, onOpenFile: (
     var showMatches by remember { mutableStateOf(false) }
 
     val visible = remember(d, filter) { d.classes.filter { filter.accepts(it) }.map { it.iri }.toSet() }
-    val layout = remember(d, visible) { ClassDiagramLayout.layout(d, visible) { classBoxSize(it) } }
+    val layout = remember(d, visible, fingerprint) {
+        val compute = { ClassDiagramLayout.layout(d, visible) { classBoxSize(it) } }
+        if (cache != null) cache.layout(fingerprint, filter.name, compute) else compute()
+    }
     val matches = remember(d, query, visible) { ClassDiagramSearch.search(d, query, visible) }
     val matchClasses = remember(matches) { matches.map { it.classIri }.toSet() }
 
