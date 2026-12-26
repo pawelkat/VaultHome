@@ -267,7 +267,8 @@ data class AgentResultNote(
                 if (v != null) fields[line.substring(0, i).trim()] = v
             }
             val answer = rest.substring(end + "\n---\n".length).trim('\n')
-            return AgentResultNote(fields["id"], fields["status"], fields["agent_session"], fields["reason"], answer)
+            val session = fields["sessionRef"] ?: fields["agent_session"] ?: fields["grok_session"]
+            return AgentResultNote(fields["id"], fields["status"], session, fields["reason"], answer)
         }
     }
 }
@@ -364,7 +365,11 @@ object AgentJobs {
     fun applyCallback(job: AgentJob, cb: Doorbell.Callback, now: Long): AgentJob {
         if (cb.id != job.id) return job
         if (job.phase.terminal) return job
-        val withRef = job.copy(resultRef = cb.resultRef ?: job.resultRef, updatedMs = now)
+        val withRef = job.copy(
+            resultRef = cb.resultRef ?: job.resultRef,
+            sessionId = cb.sessionRef?.takeIf(AgentRequest::sessionRefOk) ?: job.sessionId,
+            updatedMs = now,
+        )
         return when {
             cb.status == "Done" && withRef.answer != null -> withRef.copy(phase = AgentJob.Phase.Done, status = withRef.status ?: "Done")
             cb.status == "Done" || (cb.status == "Error" && withRef.resultRef != null) ->

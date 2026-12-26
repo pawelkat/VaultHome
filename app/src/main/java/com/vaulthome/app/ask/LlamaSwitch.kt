@@ -186,13 +186,21 @@ object Doorbell {
         return o.toString()
     }
 
-    data class Callback(val id: String, val from: String?, val status: String, val reason: String?, val resultRef: String?)
+    data class Callback(
+        val id: String,
+        val from: String?,
+        val status: String,
+        val reason: String?,
+        val resultRef: String?,
+        val sessionRef: String? = null,
+    )
 
     fun parseCallback(json: String): Callback? = runCatching {
         val o = JSONObject(json)
         if (ProviderManifest.localName(o.optString("@type")) != "DoorbellCallback") return null
         val id = o.optString("id").ifBlank { return null }
         val status = ProviderManifest.localName(o.optString("status")).ifBlank { return null }
-        Callback(id, o.optString("from").ifBlank { null }, status, o.optString("reason").ifBlank { null }, o.optString("resultRef").ifBlank { null })
+        fun optStr(k: String) = if (o.has(k) && !o.isNull(k)) o.optString(k).ifBlank { null } else null
+        Callback(id, optStr("from"), status, optStr("reason"), optStr("resultRef"), optStr("sessionRef"))
     }.getOrNull()
 }
