@@ -33,6 +33,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
+/** Result of deleting one or more vault notes via [EventSyncService.deleteNotes]. */
+data class NoteDeleteOutcome(
+    val deleted: List<String> = emptyList(),
+    val failed: Map<String, String> = emptyMap(),
+    /** True when deletes went through the live [SyncEngine] (tombstones recorded & published via vault-events). */
+    val syncedViaEvents: Boolean = false,
+    val publishedEvents: Int = 0,
+)
+
 /** Service state for Settings: engine status plus why it is not running. */
 data class EventSyncState(
     val running: Boolean = false,
@@ -201,6 +210,7 @@ class EventSyncService : Service() {
             capsBuild = BUILD,
         )
         engine = e
+        activeEngine = e
         com.vaulthome.app.devices.PowerControl.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
         com.vaulthome.app.ask.ProviderMonitor.selfDevice = settings.device
         com.vaulthome.app.ask.ProviderMonitor.caller = { sel, payload, ms -> e.call(sel, payload, ms) }
@@ -282,6 +292,7 @@ class EventSyncService : Service() {
         com.vaulthome.app.ask.AgentChatMonitor.putter = null
         com.vaulthome.app.ask.AgentChatMonitor.querier = null
         com.vaulthome.app.ask.AgentChatMonitor.onSessionClosed()
+        if (activeEngine === engine) activeEngine = null
         engine?.stop()
         engine = null
         running = null
@@ -327,6 +338,55 @@ class EventSyncService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, EventSyncService::class.java))
             mutable.value = mutable.value.copy(running = false, status = mutable.value.status.copy(phase = EngineStatus.Phase.STOPPED))
+        }
+
+        @Volatile private var activeEngine: SyncEngine? = null
+
+        /**
+         * Delete vault notes. When event sync is running, routes through [SyncEngine.deleteNotes] so tombstones are
+         * recorded as `<device>/vaulthome` (`delete`) and published via vault-events. Otherwise deletes directly
+         * through [SafVaultTree] (if write access is granted) and invalidates caches.
+         */
+        fun deleteNotes(context: Context, paths: Collection<String>): NoteDeleteOutcome {
+            val unique = paths.map { it.trimStart('/') }.filter { it.isNotEmpty() }.distinct()
+            if (unique.isEmpty()) return NoteDeleteOutcome()
+            activeEngine?.let { eng ->
+                val res = eng.deleteNotes(unique)
+                return NoteDeleteOutcome(
+                    deleted = res.deleted,
+                    failed = res.failed,
+                    syncedViaEvents = true,
+                    publishedEvents = res.published,
+                )
+            }
+            val app = context.applicationContext as VaultHomeApp
+            val tree = app.graph.store.treeUri()
+                ?: return NoteDeleteOutcome(failed = unique.associateWith { "Vault folder is not configured" })
+            val perm = context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == tree }
+            if (perm == null || !perm.isWritePermission) {
+                return NoteDeleteOutcome(failed = unique.associateWith { "Grant write access to the vault in Settings → Event sync" })
+            }
+            val fs = SafVaultTree(context.applicationContext, tree)
+            val deleted = ArrayList<String>()
+            val failed = LinkedHashMap<String, String>()
+            for (rel in unique) {
+                try {
+                    fs.remove(rel)
+                    deleted += rel
+                } catch (e: Throwable) {
+                    failed[rel] = e.message ?: e.javaClass.simpleName
+                }
+            }
+            if (deleted.isNotEmpty()) {
+                app.graph.reader.invalidate()
+                app.graph.eventReindexer.onVaultChanged(deleted)
+            }
+            return NoteDeleteOutcome(
+                deleted = deleted,
+                failed = failed,
+                syncedViaEvents = false,
+                publishedEvents = 0,
+            )
         }
     }
 }

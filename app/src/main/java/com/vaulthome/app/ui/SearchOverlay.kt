@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -128,6 +129,7 @@ fun SearchScaffold(
     var open by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var composerMode by rememberSaveable { mutableStateOf(AskComposerMode.Compact) }
     var barBottom by remember { mutableIntStateOf(0) }
     val historyStore = remember { (ctx.applicationContext as VaultHomeApp).graph.queryHistory }
     val history by historyStore.state.collectAsStateWithLifecycle()
@@ -160,6 +162,7 @@ fun SearchScaffold(
     }
     BackHandler(enabled = open) { if (picker) picker = false else close() }
     BackHandler(enabled = showHistory && !open) { showHistory = false }
+    BackHandler(enabled = askMode && composerMode == AskComposerMode.Expanded) { composerMode = AskComposerMode.Compact }
     // Back over an Ask answer (or a running ask) returns to the note underneath.
     BackHandler(enabled = !open && !showHistory && SearchAskLayout.showsAskThread(askMode, showAnswer || askBusy, viewingOpenedFile)) { askVm.dismissAnswer() }
     val ime = WindowInsets.isImeVisible
@@ -169,8 +172,8 @@ fun SearchScaffold(
         else if (ime) imeSeen = true
         else if (imeSeen) close()
     }
-    LaunchedEffect(askMode) { if (askMode) { open = false; picker = false } }
-    val submitAsk = { if (!askBusy && ask.question.isNotBlank()) { askVm.ask(); focusManager.clearFocus(force = true) } }
+    LaunchedEffect(askMode) { composerMode = AskComposerPolicy.afterModeChange(askMode, composerMode); if (askMode) { open = false; picker = false } }
+    val submitAsk = { if (AskComposerPolicy.canSubmit(ask.question, askBusy)) { composerMode = AskComposerPolicy.afterSubmit(); askVm.ask(); focusManager.clearFocus(force = true) } }
     val submitSearch = { recordSearch(home.query); close() }
     val toggleHistory = {
         showHistory = !showHistory
@@ -198,19 +201,31 @@ fun SearchScaffold(
                 modifier = Modifier.weight(1f)
                     .onFocusChanged { if (it.isFocused && !askMode) open = true }
                     .semantics { contentDescription = if (askMode) "Ask prompt" else "Search the vault" },
-                singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+                singleLine = !askMode,
+                minLines = if (askMode) AskComposerPolicy.COMPACT_MIN_LINES else 1,
+                maxLines = if (askMode) AskComposerPolicy.COMPACT_MAX_LINES else 1,
+                shape = RoundedCornerShape(if (askMode) 22.dp else 28.dp),
                 placeholder = { Text(if (!askMode) "Search the vault" else askSettings.agentWorkerId?.let { "Message $it…" } ?: "Ask a question…") },
-                keyboardOptions = KeyboardOptions(imeAction = if (askMode) ImeAction.Send else ImeAction.Search),
+                keyboardOptions = KeyboardOptions(imeAction = if (askMode) ImeAction.Default else ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submitSearch() }, onSend = { submitAsk() }),
                 colors = queryColors,
                 trailingIcon = {
                     if (askMode) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { composerMode = AskComposerPolicy.toggle(composerMode) },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(ExpandIcon, contentDescription = "Expand ask prompt", tint = Color(0xFFB0B0B0), modifier = Modifier.size(18.dp))
+                            }
                             if (askBusy) {
-                                IconButton(onClick = askVm::cancel) { Icon(Icons.Filled.Close, contentDescription = "Cancel ask") }
+                                IconButton(onClick = askVm::cancel, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Cancel ask", modifier = Modifier.size(18.dp))
+                                }
                             } else if (ask.question.isNotEmpty()) {
-                                IconButton(onClick = { askVm.onQuestionChange("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear question") }
+                                IconButton(onClick = { askVm.onQuestionChange("") }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Clear question", modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     } else if (home.query.isNotEmpty()) {
@@ -218,6 +233,21 @@ fun SearchScaffold(
                     }
                 },
             )
+            if (askMode) {
+                val canSend = AskComposerPolicy.canSubmit(ask.question, askBusy)
+                IconButton(
+                    onClick = submitAsk,
+                    enabled = canSend,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        SendPromptIcon,
+                        contentDescription = "Send prompt",
+                        tint = if (canSend) Color(0xFF9BC4F0) else Color(0xFF555555),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
             if (includeActions) actions()
         }
     }
@@ -277,6 +307,67 @@ fun SearchScaffold(
                 content()
             }
             if (fieldAtBottom) queryRow(false)
+        }
+        if (askMode && composerMode == AskComposerMode.Expanded) {
+            Column(
+                Modifier.fillMaxSize().background(Color(0xFF121212)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            askSettings.agentWorkerId?.let { "Message $it" } ?: "Ask prompt",
+                            color = Color(0xFFE6E6E6),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            AskComposerPolicy.statsLabel(ask.question),
+                            color = Color(0xFF8A8A8A),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    if (ask.question.isNotEmpty() && !askBusy) {
+                        androidx.compose.material3.TextButton(onClick = { askVm.onQuestionChange("") }) {
+                            Text("Clear", color = Color(0xFF8A8A8A))
+                        }
+                    }
+                    IconButton(onClick = { composerMode = AskComposerMode.Compact }) {
+                        Icon(CollapseIcon, contentDescription = "Collapse ask prompt", tint = Color(0xFFE6E6E6))
+                    }
+                }
+                OutlinedTextField(
+                    value = ask.question,
+                    onValueChange = askVm::onQuestionChange,
+                    modifier = Modifier.weight(1f).fillMaxWidth().semantics { contentDescription = "Expanded ask prompt" },
+                    singleLine = false,
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text(askSettings.agentWorkerId?.let { "Write a message for $it…" } ?: "Write your prompt…") },
+                    colors = queryColors,
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.TextButton(onClick = { composerMode = AskComposerMode.Compact }) {
+                        Text("Collapse", color = Color(0xFFB0B0B0))
+                    }
+                    if (askBusy) {
+                        androidx.compose.material3.Button(onClick = askVm::cancel) {
+                            Text("Cancel")
+                        }
+                    } else {
+                        val canSend = AskComposerPolicy.canSubmit(ask.question, askBusy)
+                        androidx.compose.material3.Button(onClick = submitAsk, enabled = canSend) {
+                            Icon(SendPromptIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Send")
+                        }
+                    }
+                }
+            }
         }
         if (open) {
             val top = with(LocalDensity.current) { barBottom + 16.dp.roundToPx() + 4.dp.roundToPx() }
@@ -690,3 +781,36 @@ internal fun AgentPendingCard(job: com.vaulthome.app.ask.AgentJob) {
         }
     }
 }
+
+/** Material OpenInFull icon, inlined so we do not pull in material-icons-extended. */
+private val ExpandIcon: ImageVector = ImageVector.Builder(
+    name = "ExpandPrompt", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(21f, 11f); verticalLineTo(3f); horizontalLineToRelative(-8f); lineToRelative(3.29f, 3.29f)
+        lineToRelative(-10f, 10f); lineTo(3f, 13f); verticalLineToRelative(8f); horizontalLineToRelative(8f)
+        lineToRelative(-3.29f, -3.29f); lineToRelative(10f, -10f); close()
+    }
+}.build()
+
+/** Material CloseFullscreen icon, inlined so we do not pull in material-icons-extended. */
+private val CollapseIcon: ImageVector = ImageVector.Builder(
+    name = "CollapsePrompt", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(22f, 3.41f); lineToRelative(-5.29f, 5.29f); lineTo(20f, 12f); horizontalLineToRelative(-8f)
+        verticalLineTo(4f); lineToRelative(3.29f, 3.29f); lineTo(20.59f, 2f); lineTo(22f, 3.41f); close()
+        moveTo(3.41f, 22f); lineToRelative(5.29f, -5.29f); lineTo(12f, 20f); verticalLineToRelative(-8f)
+        horizontalLineTo(4f); lineToRelative(3.29f, 3.29f); lineTo(2f, 20.59f); lineTo(3.41f, 22f); close()
+    }
+}.build()
+
+/** Material Send icon, inlined so we do not pull in material-icons-extended. */
+private val SendPromptIcon: ImageVector = ImageVector.Builder(
+    name = "SendPrompt", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(2.01f, 21f); lineTo(23f, 12f); lineTo(2.01f, 3f); lineTo(2f, 10f)
+        lineToRelative(15f, 2f); lineToRelative(-15f, 2f); close()
+    }
+}.build()

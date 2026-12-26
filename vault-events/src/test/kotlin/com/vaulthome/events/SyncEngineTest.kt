@@ -342,4 +342,49 @@ class SyncEngineTest {
 
         e.stop(); e.awaitStopped(5_000)
     }
+
+    @Test fun deleteNotesRemovesFilesPublishesTombstonesAndBypassesMassDeleteGuard() {
+        val bus = Bus()
+        val dirA = tmp.newFolder("del-a")
+        val dirB = tmp.newFolder("del-b")
+        val paths = (1..6).map { "Agents/Threads/old-$it.md" }
+        for (p in paths) {
+            File(dirA, p).apply { parentFile!!.mkdirs(); writeText("thread $p") }
+        }
+        val aCore = SyncCore(FileVaultTree(dirA), "a", AgentState("a", dirA.path), maxDelete = 2)
+        val aChanged = CopyOnWriteArrayList<String>()
+        val a = SyncEngine(
+            aCore,
+            LinkConfig(LinkMode.CLIENT, listOf("tcp/127.0.0.1:1")),
+            openLink = { bus.configs += it; bus.link(it.device) },
+            options = EngineOptions(rescanIntervalMs = 100, catchupIntervalMs = 60_000, linkCheckMs = 1_000, partialDir = File(tmp.root, "partial-del-a"), hubWaitMs = 0),
+            onVaultChanged = { aChanged += it },
+        )
+        val b = engine(bus, dirB, "b")
+        a.start()
+        b.start()
+        try {
+            waitFor { paths.all { File(dirB, it).isFile } }
+            val res = a.deleteNotes(paths)
+            assertEquals(paths, res.deleted)
+            assertEquals(paths.size, res.published)
+            assertTrue(res.failed.isEmpty())
+            assertTrue(paths.all { !File(dirA, it).exists() })
+            assertTrue(aChanged.containsAll(paths))
+            waitFor { paths.all { !File(dirB, it).exists() } }
+            for (p in paths) {
+                val ev = bus.stored[p]!!
+                assertTrue(ev.stamp.deleted)
+                assertEquals("a/vaulthome", ev.stamp.writer)
+                assertEquals(Cause.DELETE, ev.stamp.cause)
+            }
+            // Catch-up must not resurrect explicitly deleted notes.
+            a.catchUpNow()
+            Thread.sleep(200)
+            assertTrue(paths.all { !File(dirA, it).exists() })
+        } finally {
+            a.stop(); b.stop()
+            a.awaitStopped(3_000); b.awaitStopped(3_000)
+        }
+    }
 }

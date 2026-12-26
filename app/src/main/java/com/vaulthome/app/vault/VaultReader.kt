@@ -10,6 +10,7 @@ data class VaultFile(
     val relativePath: String,
     val mtime: Long,
     val uri: Uri,
+    val size: Long = 0L,
 )
 
 /**
@@ -83,7 +84,19 @@ class VaultReader(
         return found.map { VaultFile(it.path, it.mtime, DocumentsContract.buildDocumentUriUsingTree(tree, it.id)) }
     }
 
-    /** One query for a directory's children: id, name, mime, mtime. */
+    /**
+     * Fast Markdown listing via [FastTreeScan] (one provider query per directory, includes file sizes).
+     * When [folderPrefix] is given (e.g. `Agents/Threads`), walks only that subtree; when null/blank, walks the vault.
+     */
+    fun scanMarkdownFast(folderPrefix: String? = null): List<VaultFile> {
+        val tree = store.treeUri() ?: return emptyList()
+        val list = { docId: String -> queryChildren(tree, docId) }
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val found = FastTreeScan.listSubtree(rootId, folderPrefix.orEmpty(), list, VaultFiles::isMarkdown)
+        return found.map { VaultFile(it.path, it.mtime, DocumentsContract.buildDocumentUriUsingTree(tree, it.id), it.size) }
+    }
+
+    /** One query for a directory's children: id, name, mime, mtime, size. */
     private fun queryChildren(tree: Uri, docId: String): List<DocEntry> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
         val projection = arrayOf(
@@ -91,11 +104,18 @@ class VaultReader(
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE,
         )
         val out = mutableListOf<DocEntry>()
         context.contentResolver.query(children, projection, null, null, null)?.use { c ->
             while (c.moveToNext()) {
-                out += DocEntry(c.getString(0), c.getString(1) ?: continue, c.getString(2), if (c.isNull(3)) 0L else c.getLong(3))
+                out += DocEntry(
+                    c.getString(0),
+                    c.getString(1) ?: continue,
+                    c.getString(2),
+                    if (c.isNull(3)) 0L else c.getLong(3),
+                    if (c.isNull(4)) 0L else c.getLong(4),
+                )
             }
         }
         return out
@@ -211,12 +231,12 @@ class VaultReader(
 }
 
 /** One child row from a DocumentsContract children query. */
-data class DocEntry(val id: String, val name: String, val mime: String?, val mtime: Long) {
+data class DocEntry(val id: String, val name: String, val mime: String?, val mtime: Long, val size: Long = 0L) {
     val isDir: Boolean get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
 }
 
-/** A found file: vault-relative path, document id and mtime. */
-data class FoundDoc(val path: String, val id: String, val mtime: Long)
+/** A found file: vault-relative path, document id, mtime and size. */
+data class FoundDoc(val path: String, val id: String, val mtime: Long, val size: Long = 0L)
 
 /**
  * The directory walk behind [VaultReader.scanTurtle], with the children query injected so it runs in JVM tests.
@@ -238,13 +258,38 @@ object FastTreeScan {
         return all
     }
 
+    /**
+     * Walk only [folderPath] (e.g. `Agents/Threads`), or the entire tree when [folderPath] is blank.
+     * Case-insensitive segment match so `agents/threads` and `Agents/Threads` both resolve cleanly.
+     */
+    fun listSubtree(
+        rootId: String,
+        folderPath: String,
+        list: (String) -> List<DocEntry>,
+        accept: (String) -> Boolean,
+    ): List<FoundDoc> {
+        val parts = folderPath.split('/').filter { it.isNotEmpty() }
+        var curEntries = list(rootId)
+        val built = mutableListOf<String>()
+        for (part in parts) {
+            val dir = curEntries.firstOrNull { it.isDir && it.name == part }
+                ?: curEntries.firstOrNull { it.isDir && it.name.equals(part, ignoreCase = true) }
+                ?: return emptyList()
+            built += dir.name
+            curEntries = list(dir.id)
+        }
+        val out = mutableListOf<FoundDoc>()
+        walk(curEntries, built.joinToString("/"), list, accept, out)
+        return out
+    }
+
     fun walk(entries: List<DocEntry>, prefix: String, list: (String) -> List<DocEntry>, accept: (String) -> Boolean, out: MutableList<FoundDoc>) {
         for (e in entries) {
             if (e.name.startsWith(".")) continue
             val path = if (prefix.isEmpty()) e.name else "$prefix/${e.name}"
             when {
                 e.isDir -> walk(list(e.id), path, list, accept, out)
-                accept(e.name) -> out += FoundDoc(path, e.id, e.mtime)
+                accept(e.name) -> out += FoundDoc(path, e.id, e.mtime, e.size)
             }
         }
     }
