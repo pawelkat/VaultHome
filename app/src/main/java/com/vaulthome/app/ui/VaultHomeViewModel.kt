@@ -1,4 +1,5 @@
 package com.vaulthome.app.ui
+import com.vaulthome.app.search.TagSearch
 
 import android.app.Application
 import android.net.Uri
@@ -47,23 +48,74 @@ class VaultHomeViewModel(app: Application) : AndroidViewModel(app) {
         searchState.value = searchState.value.copy(chips = TagChips.decode(prefs.getString("chips", null)))
     }
 
+    private val tagOpen = MutableStateFlow(false)
+    /** A tag was tapped outside (or inside) search: the search overlay should open. */
+    val openTagSearch: StateFlow<Boolean> = tagOpen
+    fun consumeTagSearch() { tagOpen.value = false }
+
+    private data class TaggedNote(
+        val tree: String,
+        val mtime: Long,
+        val size: Long,
+        val tags: Set<String>,
+        val snippet: String,
+    )
+    private val taggedNotes = java.util.concurrent.ConcurrentHashMap<String, TaggedNote>()
+
+    suspend fun resultTags(path: String): List<String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val cached = taggedNotes[path]?.tags
+        if (cached != null) cached.sorted()
+        else {
+            val text = try { graph.reader.readNote(path) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            if (text != null) TagSearch.extract(text).sorted() else shownTagsFallback(path)
+        }
+    }
+
+    private fun shownTagsFallback(path: String): List<String> = graph.tags.get(path).orEmpty().sorted()
+
+    fun filterByTag(tag: String) {
+        addChip(tag)
+        if (TagSearch.normalize(tag).isNotEmpty()) tagOpen.value = true
+    }
+
+    fun addChip(tag: String) {
+        val cur = searchState.value.selectedTags
+        val next = TagSearch.add(cur, tag)
+        if (next == cur) return
+        searchState.value = searchState.value.copy(selectedTags = next, hits = emptyList())
+        onQueryChange(searchState.value.query)
+    }
+
+    /** Removes an active filter of the current search only. */
+    fun removeTagFilter(tag: String) {
+        val cur = searchState.value.selectedTags
+        val next = TagSearch.remove(cur, tag)
+        if (next == cur) return
+        searchState.value = searchState.value.copy(selectedTags = next, hits = emptyList())
+        onQueryChange(searchState.value.query)
+    }
+
+    fun clearTagFilters() {
+        searchState.value = searchState.value.copy(selectedTags = emptySet(), hits = emptyList(), rawHits = emptyList())
+        onQueryChange(searchState.value.query)
+    }
+
+    /** Starts over: no query and no tag filters. */
+    fun newSearch(query: String = "") {
+        searchJob?.cancel()
+        searchState.value = searchState.value.copy(selectedTags = emptySet(), hits = emptyList(), rawHits = emptyList(), searching = false)
+        onQueryChange(query)
+    }
+
     private fun saveChips(chips: List<com.vaulthome.app.search.TagChip>) {
         prefs.edit().putString("chips", TagChips.encode(chips)).apply()
     }
 
-    fun addChip(tag: String) {
-        val chips = TagChips.add(searchState.value.chips, tag)
-        val t = TagChips.normalize(tag)
-        searchState.value = searchState.value.copy(chips = chips, selectedTags = searchState.value.selectedTags + t)
-        saveChips(chips)
-        onQueryChange(searchState.value.query)
-    }
-
+    /** Removes a saved shortcut chip. */
     fun removeChip(tag: String) {
         val chips = TagChips.remove(searchState.value.chips, tag)
-        searchState.value = searchState.value.copy(chips = chips, selectedTags = searchState.value.selectedTags - tag)
+        searchState.value = searchState.value.copy(chips = chips)
         saveChips(chips)
-        onQueryChange(searchState.value.query)
     }
 
     /** Picker suggestions; runs off the main thread (may read tags of uncached hit notes). */
@@ -74,20 +126,45 @@ class VaultHomeViewModel(app: Application) : AndroidViewModel(app) {
             hits = st.rawHits.map { it.path to it.score },
             tagsOf = ::tagsOf,
             query = st.query,
-            exclude = st.chips.map { it.tag }.toSet(),
+            exclude = st.chips.map { it.tag }.toSet() + st.selectedTags,
             filter = filter,
         ).take(100)
     }
 
-    fun toggleTag(tag: String) {
-        val cur = searchState.value.selectedTags
-        searchState.value = searchState.value.copy(selectedTags = if (tag in cur) cur - tag else cur + tag)
-        onQueryChange(searchState.value.query)
-    }
+    fun toggleTag(tag: String) = addChip(tag)
 
-    private fun tagsOf(path: String): Set<String> = graph.tags.get(path) ?: tagCache.getOrPut(path) {
+    private fun tagsOf(path: String): Set<String> = taggedNotes[path]?.tags ?: graph.tags.get(path) ?: tagCache.getOrPut(path) {
         runCatching { graph.reader.readNote(path) }.getOrNull()?.let { SearchFilter.extractTags(it) } ?: emptySet()
     }
+
+    /** Current tags read from the vault itself, so tag search neither depends on the embedding model nor on a stale index. */
+    private suspend fun currentTaggedNotes(): List<Pair<com.vaulthome.app.vault.VaultFile, TaggedNote>> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val tree = graph.store.treeUri()?.toString().orEmpty()
+            val files = graph.reader.scanMarkdownFast()
+            val result = ArrayList<Pair<com.vaulthome.app.vault.VaultFile, TaggedNote>>(files.size)
+            for (file in files) {
+                kotlinx.coroutines.currentCoroutineContext().let { ctx ->
+                    if (ctx[Job]?.isActive == false) throw kotlinx.coroutines.CancellationException()
+                }
+                val old = taggedNotes[file.relativePath]
+                val note = if (old != null && old.tree == tree && old.mtime == file.mtime && old.size == file.size && file.mtime != 0L) old
+                else {
+                    val text = runCatching { graph.reader.readText(file.uri) }.getOrNull()
+                    if (text == null) {
+                        taggedNotes.remove(file.relativePath)
+                        continue
+                    }
+                    val body = com.vaulthome.app.markdown.MarkdownBlocks.splitFrontmatter(text).body
+                    TaggedNote(tree, file.mtime, file.size, TagSearch.extract(text), body.lines().flatMap { it.split(" ", "\t") }.filter { it.isNotBlank() }.joinToString(" ").take(180))
+                        .also { taggedNotes[file.relativePath] = it }
+                }
+                result += file to note
+            }
+            val live = result.mapTo(HashSet()) { it.first.relativePath }
+            taggedNotes.keys.retainAll(live)
+            result
+        }
 
     val home: StateFlow<HomeState> = searchState
     val index: StateFlow<IndexProgress> = graph.status.state.stateIn(
@@ -111,6 +188,7 @@ class VaultHomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         tagCache.clear()
+        taggedNotes.clear()
         viewModelScope.launch {
             val count = graph.database.chunks().chunkCount()
             searchState.value = searchState.value.copy(
@@ -127,6 +205,8 @@ class VaultHomeViewModel(app: Application) : AndroidViewModel(app) {
         graph.reader.invalidate()
         viewModelScope.launch {
             if (previous != null && previous != uri) {
+                newSearch()
+                taggedNotes.clear()
                 graph.database.chunks().clearChunks()
                 graph.database.chunks().clearNotes()
                 graph.tags.clear()
@@ -137,7 +217,8 @@ class VaultHomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onQueryChange(value: String) {
         searchJob?.cancel()
-        if (!SearchFilter.shouldSearch(value)) {
+        val tagged = searchState.value.selectedTags.isNotEmpty()
+        if (!SearchFilter.shouldSearch(value) && !(tagged && value.isBlank())) {
             searchState.value = searchState.value.copy(
                 query = value,
                 hits = emptyList(),
@@ -147,7 +228,7 @@ class VaultHomeViewModel(app: Application) : AndroidViewModel(app) {
             )
             return
         }
-        searchState.value = searchState.value.copy(query = value, message = "")
+        searchState.value = searchState.value.copy(query = value, message = "", searching = tagged)
         searchJob = viewModelScope.launch {
             delay(250)
             runSearch(value)
@@ -189,41 +270,86 @@ class VaultHomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun runSearch(value: String) {
         val query = value.trim()
-        if (query.isEmpty()) {
+        val selected = searchState.value.selectedTags
+        if (query.isEmpty() && selected.isEmpty()) {
             searchState.value = searchState.value.copy(hits = emptyList(), searching = false, message = "")
             return
         }
-        if (!graph.models.isReady()) {
-            searchState.value = searchState.value.copy(
-                hits = emptyList(),
-                searching = false,
-                message = "Download the embedding model before searching",
-            )
-            return
-        }
-        searchState.value = searchState.value.copy(searching = true, message = "")
         try {
-            val selected = searchState.value.selectedTags
-            val raw = graph.searcher.search(query, if (selected.isEmpty()) com.vaulthome.app.index.SearchConfig.TOP_K else 200)
-            val hits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                SearchFilter.filter(raw, selected, { it.path }, ::tagsOf)
-            }.take(com.vaulthome.app.index.SearchConfig.TOP_K)
+            if (selected.isNotEmpty()) {
+                searchState.value = searchState.value.copy(searching = true, message = "")
+                val matching = currentTaggedNotes().filter { TagSearch.matchesAll(it.second.tags, selected) }
+                val byPath = matching.associate { it.first.relativePath to it.second }
+                val listed = matching.sortedWith(
+                    compareByDescending<Pair<com.vaulthome.app.vault.VaultFile, TaggedNote>> { it.first.mtime }
+                        .thenBy { it.first.relativePath.lowercase() },
+                )
+                var hits: List<SearchHit>
+                var info = ""
+                if (query.isEmpty()) {
+                    hits = listed.map { (file, note) -> SearchHit(file.relativePath, "", note.snippet, 0f) }
+                } else if (matching.isEmpty()) {
+                    hits = emptyList()
+                } else if (graph.models.isReady()) {
+                    hits = graph.searcher.search(query, com.vaulthome.app.index.SearchConfig.TOP_K) { it in byPath }
+                    // Notes not embedded yet are still searchable by their current text.
+                    if (hits.isEmpty()) hits = lexical(matching, query)
+                } else {
+                    hits = lexical(matching, query)
+                    info = "Embedding model not downloaded: showing text matches."
+                }
+                hits = TagSearch.filter(hits, selected, { it.path }) { byPath[it]?.tags ?: emptySet() }
+                kotlinx.coroutines.currentCoroutineContext().let {
+                    if (it[Job]?.isActive == false) throw kotlinx.coroutines.CancellationException()
+                }
+                val tagLabel = selected.joinToString(" and ") { "#" + it }
+                searchState.value = searchState.value.copy(
+                    hits = hits,
+                    rawHits = hits,
+                    searching = false,
+                    message = if (hits.isEmpty()) "No hits with tag " + tagLabel else info,
+                )
+                return
+            }
+
+            if (!graph.models.isReady()) {
+                searchState.value = searchState.value.copy(
+                    hits = emptyList(),
+                    searching = false,
+                    message = "Download the embedding model before searching",
+                )
+                return
+            }
+            searchState.value = searchState.value.copy(searching = true, message = "")
+            val raw = graph.searcher.search(query, com.vaulthome.app.index.SearchConfig.TOP_K)
+            val hits = raw.take(com.vaulthome.app.index.SearchConfig.TOP_K)
             searchState.value = searchState.value.copy(
                 hits = hits,
                 rawHits = raw,
                 searching = false,
-                message = when {
-                    hits.isNotEmpty() -> ""
-                    raw.isNotEmpty() -> "No hits with tag " + selected.joinToString(" or ") { "#$it" }
-                    else -> "No hits yet. Index the vault first."
-                },
+                message = if (hits.isNotEmpty()) "" else "No hits yet. Index the vault first.",
                 modelReady = true,
             )
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
         } catch (error: Exception) {
             searchState.value = searchState.value.copy(
                 searching = false,
                 message = error.message ?: "Search failed",
             )
         }
+    }
+
+    private suspend fun lexical(
+        notes: List<Pair<com.vaulthome.app.vault.VaultFile, TaggedNote>>,
+        query: String,
+    ): List<SearchHit> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val terms = query.split(" ", "\n", "\t").filter { it.isNotBlank() }
+        notes.mapNotNull { (file, note) ->
+            val text = runCatching { graph.reader.readText(file.uri) }.getOrNull() ?: return@mapNotNull null
+            if (terms.all { file.relativePath.contains(it, ignoreCase = true) || text.contains(it, ignoreCase = true) })
+                SearchHit(file.relativePath, "", note.snippet, 0f)
+            else null
+        }.take(com.vaulthome.app.index.SearchConfig.TOP_K)
     }
 }

@@ -47,3 +47,14 @@ Still read and seeded as before (schema v1, backward compatible). It now only ov
 (array order within a section), `hidden: true` (new, optional), and the power rules (`cooldown_s`, `confirm`,
 `force_off_hold_s`, `actions`) for a member with a power chain. Its power `key` / `controller` are ignored when the
 graph has a chain.
+
+## Type tabs
+
+The Devices page starts with **All**, followed by a scrollable Material 3 tab for each device type present, with counts.
+Types come from the ontology nature (phones, computers, watches, e-readers, cameras, embedded devices). Members without a
+nature fall back to their devices.json kind and then to a router/hub, worker-host or bridge role; anything else is
+**Other**. "New in Zorg" entries are classified the same way. Each device appears in exactly one type tab. **All** keeps
+the role sections. The selected tab survives leaving and returning to the page.
+
+Cards combine their metadata into fewer lines. **Show details** reveals the existing detail sections; problem sections,
+power status and power buttons remain visible while the card is compact.

@@ -406,6 +406,7 @@ fun NotesBrowserScreen(
                                     color = BrowserMuted,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
+                                BrowserNoteTags(entry.path, entry.mtimeMs, reloadKey, enabled = !selectionMode)
                             }
                             if (!selectionMode) {
                                 IconButton(
@@ -588,4 +589,23 @@ private fun NoteInlineViewer(
             }
         }
     }
+}
+
+@Composable
+private fun BrowserNoteTags(path: String, mtime: Long, reloadKey: Int, enabled: Boolean) {
+    val onTag = com.vaulthome.app.markdown.LocalTagClick.current ?: return
+    val context = LocalContext.current
+    val tags by androidx.compose.runtime.produceState<List<String>>(emptyList(), path, mtime, reloadKey) {
+        value = withContext(Dispatchers.IO) {
+            val reader = (context.applicationContext as VaultHomeApp).graph.reader
+            try {
+                reader.readNote(path)?.let { com.vaulthome.app.search.TagSearch.extract(it).sorted() } ?: emptyList()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+    NoteTagRow(tags, onTag = onTag, enabled = enabled)
 }

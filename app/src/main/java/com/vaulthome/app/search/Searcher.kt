@@ -17,11 +17,12 @@ class Searcher(
     private val dao: ChunkDao,
     private val embedder: Embedder,
 ) {
-    suspend fun search(typed: String, limit: Int = SearchConfig.TOP_K): List<SearchHit> {
+    suspend fun search(typed: String, limit: Int = SearchConfig.TOP_K, include: (String) -> Boolean = { true }): List<SearchHit> {
         val query = typed.trim()
         if (query.isEmpty()) return emptyList()
         val vector = embedder.embed(Prefixes.query(query))
         return dao.allChunks()
+            .filter { include(it.path) }
             .map { row ->
                 SearchHit(
                     path = row.path,

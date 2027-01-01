@@ -5,4 +5,5 @@
     <string name="widget_description">Search the vault from the home screen</string>
     <string name="widget_loading">VaultHome</string>
     <string name="widget_search_hint">Search the vault</string>
+    <string name="widget_zorg_logo">Zorg</string>
 </resources>

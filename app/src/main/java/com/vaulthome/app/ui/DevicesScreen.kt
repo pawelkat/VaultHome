@@ -1,4 +1,5 @@
 package com.vaulthome.app.ui
+import com.vaulthome.app.zorg.NewInZorg
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.background
@@ -98,6 +99,7 @@ private val LocalCardDetailsOpen = staticCompositionLocalOf { true }
  * names, order, hidden and power rules. Status uses Zenoh liveliness (each member's zorg:livelinessKey), presence and
  * the chat proxy `/health`; ids that are live but in no member show under "New in Zorg".
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DevicesScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
@@ -199,7 +201,12 @@ fun DevicesScreen(onBack: () -> Unit) {
             BackArrow(onBack)
             Text("Devices", style = MaterialTheme.typography.titleLarge, color = Ink)
         }
-        Small(zorgLine(model))
+        var summaryOpen by rememberSaveable { mutableStateOf(false) }
+        Text(
+            zorgLine(model), color = Muted, style = MaterialTheme.typography.bodySmall,
+            maxLines = if (summaryOpen) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().clickable(onClickLabel = if (summaryOpen) "Collapse Zorg summary" else "Expand Zorg summary") { summaryOpen = !summaryOpen },
+        )
         model.problem?.let { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) }
         if (!ps.session) Small("Event sync is off: no Zenoh presence or liveliness. Status comes from /health probes only and power is unavailable.")
 
