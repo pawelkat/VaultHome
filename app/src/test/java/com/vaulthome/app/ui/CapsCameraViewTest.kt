@@ -1,0 +1,126 @@
+package com.vaulthome.app.ui
+
+import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.vaulthome.app.caps.CameraCapsBuilder
+import com.vaulthome.app.caps.CapsFixtures
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import androidx.compose.foundation.verticalScroll
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h3000dp-mdpi")
+class CapsCameraViewTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun data(hosts: Map<String, String> = emptyMap()) =
+        CameraCapsBuilder.of(
+            listOf(CameraCapsBuilder.Source("xperia-m2", CapsFixtures.parser().parse(CapsFixtures.res("xperia-m2-live-cameras.json"))!!)),
+            listOf("xperia-m2"), hosts = hosts,
+        )
+
+    @Test fun rendersLiveCamerasAndStreams() {
+        var view: android.view.View? = null
+        val scroll = androidx.compose.foundation.ScrollState(0)
+        val d = data()
+        compose.setContent {
+            view = LocalView.current
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(color = Color.Black, modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .then(Modifier.verticalScrollForPreview(scroll))
+                            .padding(12.dp),
+                    ) { CapsCameraSection(d) }
+                }
+            }
+        }
+        compose.onNodeWithText("Cameras & streams").assertIsDisplayed()
+        compose.onNodeWithText("Xperia M2 built-in rear camera").assertIsDisplayed()
+        assertEquals(3, compose.onAllNodesWithText("eufy Solo IndoorCam E220 (T8410)").fetchSemanticsNodes().size)
+        compose.onNodeWithText("rtsps · port 8554 · /live").assertExists()
+        assertEquals(5, compose.onAllNodesWithText("Planned").fetchSemanticsNodes().size)
+
+        val out = System.getenv("VAULTHOME_CAMERA_PREVIEW")
+        if (!out.isNullOrBlank()) {
+            compose.waitForIdle()
+            val v = view!!
+            val viewport = v.height
+            val totalScroll = scroll.maxValue
+            val bmp = Bitmap.createBitmap(v.width, viewport + totalScroll, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            var offset = 0
+            while (true) {
+                val target = minOf(offset, totalScroll)
+                compose.runOnIdle { kotlinx.coroutines.runBlocking { scroll.scrollTo(target) } }
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    val part = Bitmap.createBitmap(v.width, viewport, Bitmap.Config.ARGB_8888)
+                    v.draw(Canvas(part))
+                    canvas.drawBitmap(part, 0f, target.toFloat(), null)
+                }
+                if (target >= totalScroll) break
+                offset = target + viewport
+            }
+            File(out).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private fun Modifier.verticalScrollForPreview(scroll: androidx.compose.foundation.ScrollState): Modifier =
+        this.verticalScroll(scroll)
+
+    @Test fun copiesAndOpensAFullStreamUrl() {
+        var context: Context? = null
+        val d = data(mapOf("xperia-m2" to "camera.example.ts.net"))
+        compose.setContent {
+            context = androidx.compose.ui.platform.LocalContext.current
+            MaterialTheme(colorScheme = darkColorScheme()) { Surface { CapsCameraSection(d) } }
+        }
+        val url = "rtsps://camera.example.ts.net:8554/live"
+        compose.onAllNodesWithText("Copy")[0].performClick()
+        val ctx: Context = RuntimeEnvironment.getApplication()
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals(url, cm.primaryClip!!.getItemAt(0).text.toString())
+
+        compose.onNodeWithText(url).performClick()
+        val activity = context as android.app.Activity
+        val started = shadowOf(activity).nextStartedActivity
+            ?: shadowOf(ctx as Application).nextStartedActivity
+        assertTrue("An external viewer intent was started", started != null)
+        assertEquals(Intent.ACTION_VIEW, started.action)
+        assertEquals(url, started.data.toString())
+        assertNull(streamViewIntent("file:///tmp/video"))
+    }
+}

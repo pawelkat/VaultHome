@@ -143,3 +143,15 @@ vid:release-llama-server-b12977 a vault:SoftwareRelease ;
 vid:zenoh-mcp-device-bridge a vault:Software ;
     rdfs:label "zenoh-mcp-device-bridge" ;
     rdfs:comment "Rust program that answers devices/<id>/manifest and devices/<id>/call/<tool> for Zenoh devices (the ESP32 power board) and offers their tools over MCP. Runs on note4c." .
+
+# Tool candidate for the typed knowledge-graph index: an optional extraction stage, not installed anywhere.
+# Sources: vault note Notes/Ontology Anything evaluation (2026-12-15).md (Ontek, tested 2026-12-15) and the
+# upstream README of github.com/gogoymh/ontology-anything (read 2026-12-19; GitHub reports licence Apache-2.0).
+# The evaluation found it does not read SHACL shapes (a shapes-only file fails) although the upstream README
+# lists SHACL among schema inputs, and that --offline gave 0 entities on vault notes with key/value tables.
+# No release, install or host is recorded: the pilot (a wrapper on TowerX) has not started.
+vid:ontology-anything a vault:Software ;
+    rdfs:label "Ontology Anything" ;
+    vault:adoptionStatus vault:SoftwareCandidate ;
+    vault:repoUrl <https://github.com/gogoymh/ontology-anything> ;
+    rdfs:comment "Apache-2.0 stateless Rust CLI with an HTTP and gRPC engine that extracts schema-grounded entities and relations from text, PDF, Office, email, chats, tables, code, images, audio and video, and writes Turtle with provenance for every fact (source, offsets, quoted evidence). --offline reads structured data without a model; --base-url points at a local OpenAI-compatible server. Candidate as an optional extraction stage in front of our own SHACL validation for the typed KG index, possibly run on TowerX; not the index itself. Evaluation: Notes/Ontology Anything evaluation (2026-12-15).md." .

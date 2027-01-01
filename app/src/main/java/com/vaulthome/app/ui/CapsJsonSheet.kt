@@ -65,10 +65,17 @@ fun CapsJsonSheet(device: String, onDismiss: () -> Unit) {
     }
     val ev = ps.evidence[device] ?: ProviderMonitor.evidenceFor(device, registry)
     val hubEv = ps.evidence[device + ProviderMonitor.HUB_SUFFIX]?.takeIf { !device.endsWith(ProviderMonitor.HUB_SUFFIX) }
+    val cameraData = remember(device, ps.evidence) {
+        if (ev != null && ev.source != CapsSource.Registry) null else deviceCameraCaps(listOf(device), ps.evidence)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Caps · ${hostLabel(device, registry)}") },
-        text = { if (ev == null) Text("No caps document for $device yet.", color = Muted) else CapsSheetContent(device, ev, hubEv) },
+        text = {
+            if (ev != null && !(ev.source == CapsSource.Registry && cameraData != null && !cameraData.isEmpty)) CapsSheetContent(device, ev, hubEv)
+            else if (cameraData != null && !cameraData.isEmpty) Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { CapsCameraSection(cameraData) }
+            else Text("No caps document for $device yet.", color = Muted)
+        },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         dismissButton = {
             TextButton(onClick = {
@@ -147,7 +154,7 @@ private fun HubCapsSection(device: String, hubEv: CapsEvidence, terms: CapsOntol
 @Composable
 internal fun CapsJsonBody(ev: CapsEvidence, nowMs: Long = System.currentTimeMillis()) {
     val ctx = LocalContext.current
-    val pretty = CapsJson.pretty(ev.rawJson)
+    val pretty = CapsJson.pretty(com.vaulthome.app.caps.CameraCredentials.sanitize(ev.rawJson))
     Column(
         Modifier
             .fillMaxWidth()

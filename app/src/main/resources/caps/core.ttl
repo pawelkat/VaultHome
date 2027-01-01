@@ -21,6 +21,11 @@
     owl:versionInfo "0.1.0" ;
     owl:imports <https://pawelkat.github.io/vault-ontology/esp32> ;
     owl:imports <https://pawelkat.github.io/vault-ontology/optocoupler> ;
+    owl:imports <https://pawelkat.github.io/vault-ontology/projects> ;
+    owl:imports <https://pawelkat.github.io/vault-ontology/security> ;
+    owl:imports <https://pawelkat.github.io/vault-ontology/layout> ;
+    owl:imports <https://pawelkat.github.io/vault-ontology/provenance> ;
+    owl:imports <https://pawelkat.github.io/vault-ontology/cameras> ;
     rdfs:comment "Typed concepts for devices, the providers they advertise, models, the vault-events sync topology, and the doorbell/worker protocol. Slice 1: provider capabilities. Slice 2: models, Zenoh routers, the vault-events hub and agents. Slice 3: doorbell workers, requests and callbacks (ontology/doorbell.ttl). Slice 4: ESP32 device kinds (ontology/esp32.ttl) and a per-unit InventoryItem class. Slice 5: a named program at a version (vault:SoftwareRelease) and a live observation of a worker (vault:WorkerSnapshot). A WorkerRuntime is a WorkerSnapshot. It is not a kind of software. Slice 6: a coding-agent capability (zorg:CodingAgent since caps v3) with a controlled tool surface and approval vocabulary, for the Strands coding agent project. Slice 7: how a device's vault sync is doing (vault:SyncStatus, a Snapshot published in caps v3) and which programs are installed on a device and running (vault:SoftwareInventory with one vault:InstalledSoftware per program)." .
 
 # ---- Annotation properties that drive JSON generation ----------------------
@@ -78,7 +83,7 @@ vault:receivedOn a owl:DatatypeProperty, owl:FunctionalProperty ;
 vault:Project a owl:Class ;
     rdfs:label "Project" ;
     rdfs:seeAlso <https://schema.org/Project> ;
-    rdfs:comment "A project the vault has a note for (a note tagged #project in Notes/). Minimal: a label and the note path. Something an inventory unit can be reserved for. Not a Device and not a program; a program is vault:Software." .
+    rdfs:comment "A project the vault has a note for (a note tagged #project in Notes/). Minimal: a label and the note path. Something an inventory unit can be reserved for. Not a Device and not a program; a program is vault:Software. Status, repository, target devices, produced software and part kinds are in ontology/projects.ttl." .
 
 vault:UsageStatus a owl:Class ;
     rdfs:label "Usage status" ;
@@ -338,8 +343,11 @@ vault:canHostRouter a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:comment "True when the device can run a Zenoh router (for example VaultHome router mode on the S24 Ultra) even if it is not running one now. A true value does not imply a ZenohRouter instance." .
 
 vault:vaultNote a owl:DatatypeProperty ;
-    rdfs:label "vault note" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Device vault:Project ) ] ; rdfs:range xsd:string ;
-    rdfs:comment "Vault-relative path of a note about this device or project (Inventory/..., Notes/...). A path, not an IRI, until the notes get IRIs in their frontmatter." .
+    rdfs:label "vault note" ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( vault:Device vault:Project vault:Artifact vault:Decision vault:Requirement
+                                          vault:WorkItem vault:TestRun vault:Baseline ) ] ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Vault-relative path of a note about this device, project, or piece of project work (an artifact, decision, requirement, task or issue, test run or baseline; ontology/projects.ttl) (Inventory/..., Notes/...). A path, not an IRI, until the notes get IRIs in their frontmatter." .
 
 # ---- Models ----------------------------------------------------------------
 
@@ -560,27 +568,63 @@ vault:usesSharedEndpoints a owl:DatatypeProperty, owl:FunctionalProperty ;
 # and it is not a software version.
 
 vault:Software a owl:Class ;
-    rdfs:label "Software" ;
+    rdfs:label "Software" ; vault:jsonValue "Software" ;
     rdfs:seeAlso <https://schema.org/SoftwareApplication> , <http://usefulinc.com/ns/doap#Project> ;
     rdfs:comment "A named program, such as the grok CLI or vault-events. Static. Aligns with schema.org SoftwareApplication and a DOAP project. Not a live observation and not a Device." .
 
 vault:SoftwareRelease a owl:Class ;
-    rdfs:label "Software release" ;
+    rdfs:label "Software release" ; vault:jsonValue "SoftwareRelease" ;
     rdfs:seeAlso <https://schema.org/softwareVersion> , <http://usefulinc.com/ns/doap#Version> ;
     rdfs:comment "One named program at one version. IRI vid:release-<name>-<version>, for example vid:release-grok-cli-1.0.106. The parenthetical build hash from grok --version is not part of the IRI. Static. Aligns with schema.org softwareVersion and DOAP Version." .
 
 vault:releaseOf a owl:ObjectProperty, owl:FunctionalProperty ;
-    rdfs:label "release of" ; rdfs:domain vault:SoftwareRelease ; rdfs:range vault:Software ;
+    rdfs:label "release of" ; vault:jsonField "releaseOf" ; rdfs:domain vault:SoftwareRelease ; rdfs:range vault:Software ;
     rdfs:comment "The program this release is a version of." .
 
 vault:softwareVersion a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "software version" ; rdfs:domain vault:SoftwareRelease ; rdfs:range xsd:string ;
+    rdfs:label "software version" ; vault:jsonField "softwareVersion" ; rdfs:domain vault:SoftwareRelease ; rdfs:range xsd:string ;
     rdfs:comment "The version string in the release IRI, for example 1.0.106. Not the caps document format version." .
 
 vault:revision a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "revision" ; rdfs:domain vault:SoftwareRelease ; rdfs:range xsd:string ;
     rdfs:seeAlso <http://usefulinc.com/ns/doap#revision> ;
     rdfs:comment "Optional DOAP revision, such as a git commit, when that commit is the release identity. Omit a build hash that changes without changing the version." .
+
+# ---- Software adoption status (additive, optional) ----------------------------------
+# Where a program stands in Pawel's decision to use it: candidate, evaluating, adopted, retired, rejected.
+# Separate from what is installed and running on a device (vault:InstalledSoftware, vault:running) and from
+# zassimilation into Zorg (zorg:AssimilationStatus with zorg:Candidate / zorg:Assimilated / zorg:Retired,
+# which is about a device or worker). A program can be adopted and not installed anywhere, or installed
+# and later rejected. Shapes: shapes/software.shacl.ttl.
+
+vault:SoftwareAdoptionStatus a owl:Class ;
+    rdfs:label "Software adoption status" ;
+    rdfs:comment "Closed vocabulary: where a named program (vault:Software) stands in the decision to use it. Left out means not recorded, not that the program is a candidate or adopted." .
+
+vault:SoftwareCandidate a vault:SoftwareAdoptionStatus, owl:NamedIndividual ;
+    rdfs:label "candidate" ;
+    rdfs:comment "Known and worth considering. Not evaluated in depth and not decided. Needs no host: a candidate is not tied to a device." .
+
+vault:SoftwareEvaluating a vault:SoftwareAdoptionStatus, owl:NamedIndividual ;
+    rdfs:label "evaluating" ;
+    rdfs:comment "Being tried or assessed (a test, a pilot, a comparison) before a decision." .
+
+vault:SoftwareAdopted a vault:SoftwareAdoptionStatus, owl:NamedIndividual ;
+    rdfs:label "adopted" ;
+    rdfs:comment "Decided to use it. Says nothing about where it is installed or whether it is running." .
+
+vault:SoftwareRetired a vault:SoftwareAdoptionStatus, owl:NamedIndividual ;
+    rdfs:label "retired" ;
+    rdfs:comment "Was adopted and is no longer used. Kept so history and links still resolve." .
+
+vault:SoftwareRejected a vault:SoftwareAdoptionStatus, owl:NamedIndividual ;
+    rdfs:label "rejected" ;
+    rdfs:comment "Considered and decided against. Never adopted." .
+
+vault:adoptionStatus a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "adoption status" ;
+    rdfs:domain vault:Software ; rdfs:range vault:SoftwareAdoptionStatus ;
+    rdfs:comment "Where the program stands in the decision to use it: one vault:SoftwareAdoptionStatus. Optional. Not the runtime state of an installation and not a Zorg assimilation status." .
 
 vault:Snapshot a owl:Class ;
     rdfs:label "Snapshot" ;

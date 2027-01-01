@@ -15,6 +15,7 @@ enum class StatusTone { Good, Bad, Neutral }
 enum class CardSection(val title: String) {
     Sync("Vault sync"),
     Caps("Caps & software"),
+    Cameras("Cameras & streams"),
     Services("Services & workers"),
     Connections("Connections"),
     Power("Power chain"),
