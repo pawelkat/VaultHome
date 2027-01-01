@@ -71,7 +71,8 @@ fun CapsOntologyBody(ev: CapsEvidence, state: CapsOntologyState, nowMs: Long = S
         val cameraContext = androidx.compose.ui.platform.LocalContext.current
         val cameraMonitor by com.vaulthome.app.ask.ProviderMonitor.state.collectAsStateWithLifecycle()
         val cameraApp = cameraContext.applicationContext as? com.vaulthome.app.VaultHomeApp
-        val cameraData = remember(ev.device, ev.rawJson, state, cameraMonitor.evidence) {
+        val recordedHosts = rememberStreamHosts(doc.nodes.isNotEmpty() && (com.vaulthome.app.caps.CameraCapsBuilder.relevant(ev.rawJson) || cameraMonitor.evidence.isNotEmpty()))
+        val cameraData = remember(ev.device, ev.rawJson, state, cameraMonitor.evidence, recordedHosts) {
             val device = ev.device.removeSuffix(com.vaulthome.app.ask.ProviderMonitor.HUB_SUFFIX)
             val members = cameraApp?.graph?.zorg?.state?.value?.members.orEmpty()
             val registry = cameraApp?.graph?.deviceRegistry?.state?.value?.registry?.devices.orEmpty()
@@ -79,7 +80,7 @@ fun CapsOntologyBody(ev: CapsEvidence, state: CapsOntologyState, nowMs: Long = S
             val others = cameraMonitor.evidence.filter { (k, v) -> !(k == ev.device && v.rawJson == ev.rawJson) }
             deviceCameraCaps(
                 ids, others, state.terms ?: com.vaulthome.app.caps.CapsOntologyLoader.bundledTerms,
-                members, registry, own = doc,
+                members, registry, own = doc, recordedHosts = recordedHosts,
             )
         }
         CapsCameraSection(cameraData)

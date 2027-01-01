@@ -39,6 +39,8 @@ import com.vaulthome.app.caps.CameraCredentials
 import com.vaulthome.app.caps.CameraLine
 import com.vaulthome.app.caps.CameraStreamInfo
 import com.vaulthome.app.caps.CapsDoc
+import com.vaulthome.app.caps.DeviceStreamHostLoader
+import com.vaulthome.app.caps.DeviceStreamHosts
 import com.vaulthome.app.caps.CapsOntologyLoader
 import com.vaulthome.app.caps.CapsParser
 import com.vaulthome.app.caps.OntologyTerms
@@ -65,6 +67,33 @@ private object CameraDocCache {
     }
 }
 
+private object HostDocCache {
+    private val cache = object : LinkedHashMap<String, Map<String, List<String>>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, List<String>>>?) = size > 32
+    }
+
+    @Synchronized
+    fun get(raw: String): Map<String, List<String>> {
+        cache[raw]?.let { return it }
+        val h = DeviceStreamHosts()
+        runCatching { h.caps(raw) }
+        return h.map().also { cache[raw] = it }
+    }
+}
+
+/** Recorded device addresses from the vault and bundled ontology, loaded off the main thread. */
+@Composable
+internal fun rememberStreamHosts(enabled: Boolean = true): Map<String, List<String>> {
+    val ctx = LocalContext.current
+    val hosts by produceState(DeviceStreamHostLoader.current(), enabled) {
+        if (enabled) value = runCatching { DeviceStreamHostLoader.load(ctx) }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            emptyMap()
+        }
+    }
+    return if (enabled) hosts else emptyMap()
+}
+
 internal fun deviceCameraCaps(
     devices: Collection<String>,
     evidence: Map<String, CapsEvidence>,
@@ -72,6 +101,7 @@ internal fun deviceCameraCaps(
     members: List<ZorgMember> = emptyList(),
     registry: List<RegDevice> = emptyList(),
     own: CapsDoc? = null,
+    recordedHosts: Map<String, List<String>> = emptyMap(),
 ): CameraCaps {
     val sources = ArrayList<CameraCapsBuilder.Source>()
     val primary = devices.firstOrNull()
@@ -88,19 +118,24 @@ internal fun deviceCameraCaps(
         sources += CameraCapsBuilder.Source(key, doc)
     }
     if (sources.isEmpty()) return CameraCaps()
-    val hosts = LinkedHashMap<String, String>()
-    for (m in members) m.tailnet?.takeIf { it.isNotBlank() }?.let {
-        hosts[m.id] = it
-        hosts[m.iri] = it
+    val hosts = DeviceStreamHosts()
+    hosts.merge(recordedHosts)
+    for (m in members) {
+        hosts.add(m.id, m.tailnet)
+        hosts.add(m.iri, m.tailnet)
     }
     for (r in registry) {
-        val endpoint = r.endpoints["tailnet"] ?: r.endpoints["lan"] ?: continue
-        if (CameraCapsBuilder.cleanHost(endpoint) != null) {
-            hosts.putIfAbsent(r.id, endpoint)
-            members.firstOrNull { it.id == r.id }?.let { hosts.putIfAbsent(it.iri, endpoint) }
+        val values = listOf("tailnet", "lan", "tailnetIp").mapNotNull { r.endpoints[it] } + listOfNotNull(r.chatProxy)
+        for (v in values) {
+            hosts.add(r.id, v)
+            members.firstOrNull { it.id == r.id }?.let { hosts.add(it.iri, v) }
         }
     }
-    return CameraCapsBuilder.of(sources, devices, terms, hosts)
+    // A proxy may publish no camera of its own; its listeners are still usable.
+    for ((_, ev) in ordered.sortedBy { if (it.value.stale) 1 else 0 }) {
+        if (ev.source != CapsSource.Registry) hosts.merge(HostDocCache.get(ev.rawJson))
+    }
+    return CameraCapsBuilder.of(sources, devices, terms, deviceHosts = hosts.map())
 }
 
 @Composable
@@ -123,10 +158,11 @@ internal fun DeviceCameraCaps(
             }
         }
     }
-    val raws = cameraEvidence.mapValues { it.value.rawJson to it.value.stale }
-    return remember(devices, raws, terms, members, registry) {
+    val recordedHosts = rememberStreamHosts(hasCameras)
+    val raws = evidence.mapValues { Triple(it.value.rawJson, it.value.stale, it.value.source) }
+    return remember(devices, raws, terms, members, registry, recordedHosts) {
         if (cameraEvidence.isEmpty()) CameraCaps()
-        else deviceCameraCaps(devices, cameraEvidence, terms, members, registry)
+        else deviceCameraCaps(devices, evidence, terms, members, registry, recordedHosts = recordedHosts)
     }
 }
 
@@ -196,7 +232,11 @@ private fun CameraStreamCard(stream: CameraStreamInfo) {
         stream.address?.let { address ->
             Column(Modifier.fillMaxWidth()) {
                 Text(if (stream.isFullUrl) "Stream URL" else "Stream endpoint", color = Muted, style = MaterialTheme.typography.labelSmall)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val open = stream.openUrl
+                val rowModifier = if (open != null) Modifier.fillMaxWidth().clickable(onClickLabel = "Open in external player") {
+                    openStream(ctx, open)
+                } else Modifier.fillMaxWidth()
+                Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val url = stream.openUrl
                     if (url != null) {
                         Text(
@@ -225,8 +265,8 @@ private fun CameraStreamCard(stream: CameraStreamInfo) {
                         }.padding(vertical = 6.dp, horizontal = 4.dp),
                     )
                 }
-                if (!stream.isFullUrl) {
-                    Text("Host not advertised; endpoint parts as published.", color = Muted, style = MaterialTheme.typography.labelSmall)
+                if (!stream.isFullUrl && stream.addressNote != null) {
+                    Text(stream.addressNote, color = Muted, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

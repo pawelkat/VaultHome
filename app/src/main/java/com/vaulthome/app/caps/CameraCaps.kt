@@ -17,6 +17,8 @@ data class CameraStreamInfo(
     val openUrl: String?,
     val state: String?,
     val stateLabel: String?,
+    /** Why only endpoint parts are shown. */
+    val addressNote: String? = null,
 )
 
 data class CameraInfo(
@@ -166,14 +168,20 @@ object CameraCapsBuilder {
         devices: Collection<String>,
         terms: OntologyTerms = CapsOntologyLoader.bundledTerms,
         hosts: Map<String, String> = emptyMap(),
+        deviceHosts: Map<String, List<String>> = emptyMap(),
     ): CameraCaps {
         val wanted = devices.filter { it.isNotBlank() }.map(::normalize).toSet()
         val cameras = LinkedHashMap<String, CameraInfo>()
         val others = LinkedHashMap<String, CameraStreamInfo>()
         val seenStreams = HashSet<String>()
+        val known = DeviceStreamHosts()
+        known.merge(deviceHosts)
+        for ((k, v) in hosts) known.add(k, v)
+        if (sources.isNotEmpty()) for (src in sources) runCatching { known.caps(src.doc) }
+        val addresses = known.map()
         // Sources are in priority order: the first copy of a node wins.
         for (src in sources) {
-            val part = runCatching { one(src, wanted, terms, hosts) }.getOrDefault(CameraCaps())
+            val part = runCatching { one(src, wanted, terms, addresses) }.getOrDefault(CameraCaps())
             for (c in part.cameras) {
                 val ck = cameras.keys.firstOrNull { normalize(it) == normalize(c.id) } ?: c.id
                 val fresh = c.streams.filter { seenStreams.add(normalize(it.id)) }
@@ -185,7 +193,7 @@ object CameraCapsBuilder {
         return CameraCaps(cameras.values.toList(), others.values.toList())
     }
 
-    private fun one(src: Source, wanted: Set<String>, terms: OntologyTerms, hosts: Map<String, String>): CameraCaps {
+    private fun one(src: Source, wanted: Set<String>, terms: OntologyTerms, hosts: Map<String, List<String>>): CameraCaps {
         val nodes = CapsRules.flatten(src.doc.nodes)
         if (nodes.none { it.hasType("Camera") || it.hasType("CameraStream") }) return CameraCaps()
         val byId = LinkedHashMap<String, CapsNode>()
@@ -277,25 +285,28 @@ object CameraCapsBuilder {
             return null
         }
 
+        fun targets(s: CapsNode): List<String> {
+            val proxies = refs(s, "proxiedBy")
+            if (proxies.isNotEmpty()) return proxies
+            val servers = refs(s, "servedBy")
+            if (servers.isNotEmpty()) return servers
+            val camera = node(first(s, "streamOf"))
+            val cameraDevice = camera?.let { first(it, "builtInto") ?: if (it.hasType("Device")) it.id else null }
+            return listOfNotNull(cameraDevice ?: src.publisher?.takeIf { it.isNotBlank() })
+        }
+
         fun hostFor(s: CapsNode): String? {
             first(s, "streamHost")?.let(::cleanHost)?.let { return it }
-            val server = first(s, "servedBy") ?: run {
-                val c = node(first(s, "streamOf"))
-                c?.let { first(it, "builtInto") ?: if (it.hasType("Device")) it.id else null }
-            } ?: src.publisher
-            if (server == null) return null
-            val sn = node(server)
-            val keys = LinkedHashSet<String>()
-            keys += normalize(server)
-            sn?.id?.let { keys += normalize(it) }
-            sn?.let { refs(it, "deviceId").forEach { d -> keys += normalize(d) } }
-            sn?.let { first(it, "tailnetName") }?.let(::cleanHost)?.let { return it }
-            for (h in hosts) if (normalize(h.key) in keys) cleanHost(h.value)?.let { return it }
-            // connectEndpoints name other machines (the router), so only this device's own listeners count.
-            for (z in nodes.filter { it.hasType("ZenohSession") }) {
-                if (refs(z, "hostedOn").none { normalize(it) in keys }) continue
-                for (e in refs(z, "listenEndpoints")) cleanHost(e)?.let { return it }
+            for (target in targets(s)) {
+                val sn = node(target)
+                val keys = LinkedHashSet<String>()
+                keys += normalize(target)
+                sn?.id?.let { keys += normalize(it) }
+                sn?.let { refs(it, "deviceId").forEach { d -> keys += normalize(d) } }
+                // Collected listeners are the device's own; connectEndpoints name remote routers.
+                DeviceStreamHosts.best(keys.flatMap { hosts[it].orEmpty() })?.let { return it }
             }
+            // No fallback from a proxy to the server: the proxy is the machine the client connects to.
             return null
         }
 
@@ -348,6 +359,7 @@ object CameraCapsBuilder {
             val path = first(s, "streamPath")?.let { R(it) }
             var full: String? = null
             var partial: String? = null
+            var note: String? = null
             if (explicit != null) {
                 val cleaned = cleanUrl(explicit)
                 if (cleaned.substringBefore("://", "").lowercase() in SCHEMES) full = cleaned
@@ -358,6 +370,12 @@ object CameraCapsBuilder {
                     val hh = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
                     full = cleanUrl("$scheme://$hh" + (port?.let { ":$it" } ?: "") + (path ?: ""))
                 } else {
+                    note = if (host == null) {
+                        val ts = targets(s)
+                        if (ts.isEmpty()) "No address known for this stream" else "No address known for " + ts.map(::name).distinct().joinToString(", ")
+                    } else {
+                        "The published endpoint parts do not form a complete stream URL."
+                    }
                     partial = buildList {
                         if (scheme != null && scheme in SCHEMES) add(scheme)
                         if (port != null) add("port $port")
@@ -386,6 +404,7 @@ object CameraCapsBuilder {
                 openUrl = full?.takeIf { playable(it) && !onvifOnly },
                 state = state,
                 stateLabel = stateText?.let { R(it) },
+                addressNote = if (full == null) note?.let { R(it) } else null,
             )
         }
 
@@ -423,6 +442,7 @@ object CameraCapsBuilder {
         return CameraCaps(cameras, streamNodes.filter { id(it) !in used }.map(::stream))
     }
 
+    private val LOOPBACK = Regex("127" + "[.][0-9]+[.][0-9]+[.][0-9]+")
     private val SCHEMES = setOf("rtsp", "rtsps", "http", "https")
 
     fun cleanUrl(raw: String): String {
@@ -453,7 +473,10 @@ object CameraCapsBuilder {
             clean.startsWith("[") -> clean.substringBefore(']').removePrefix("[")
             else -> clean
         }?.removePrefix("[")?.removeSuffix("]") ?: return null
-        if (host.isBlank() || host in setOf("0.0.0.0", "::", "localhost", "127.0.0.1", "::1")) return null
+        if (host.isBlank()) return null
+        val lower = host.lowercase().trimEnd('.')
+        if (lower in setOf("0", "0.0.0.0", "::", "0:0:0:0:0:0:0:0", "localhost", "::1", "0:0:0:0:0:0:0:1")) return null
+        if (lower.endsWith(".localhost") || LOOPBACK.matches(lower)) return null
         if (host.contains(':')) return host.takeIf { h -> h.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' || it == ':' || it == '.' } }
         return host.takeIf { h -> h.all { it.isLetterOrDigit() || it == '.' || it == '-' || it == '_' } }
     }
