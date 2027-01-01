@@ -115,7 +115,16 @@ class MemoryCapsStore : CapsStore {
 class PrefsCapsStore(context: Context) : CapsStore {
     private val prefs = context.getSharedPreferences("vaulthome_caps", Context.MODE_PRIVATE)
 
-    override fun get(device: String): CapsRecord? {
+    override fun get(device: String): CapsRecord? = getStored(device)?.let { restoreWithoutCameraCredentials(it) }
+
+    private fun restoreWithoutCameraCredentials(record: CapsRecord): CapsRecord {
+        val clean = com.vaulthome.app.caps.CameraCredentials.sanitize(record.json)
+        if (clean == record.json) return record
+        prefs.edit().putString("json." + record.device, clean).apply()
+        return record.copy(json = clean)
+    }
+
+    private fun getStored(device: String): CapsRecord? {
         val json = prefs.getString("json.$device", null) ?: return null
         val source = runCatching { CapsSource.valueOf(prefs.getString("source.$device", "") ?: "") }.getOrNull()
             ?: return null
@@ -129,7 +138,8 @@ class PrefsCapsStore(context: Context) : CapsStore {
         )
     }
 
-    override fun put(record: CapsRecord) {
+    override fun put(received: CapsRecord) {
+        val record = received.copy(json = com.vaulthome.app.caps.CameraCredentials.sanitize(received.json))
         val e = prefs.edit()
             .putString("json.${record.device}", record.json)
             .putString("source.${record.device}", record.source.name)

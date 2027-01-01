@@ -18,7 +18,7 @@ fun interface OntologyFileSource {
  */
 object CapsOntologyLoader {
     /**
-     * vault-ontology 8c65ae3 (PR #25: zorg:AskProvider model, caps v3; zorg.ttl carries the Ask provider classes). software.ttl gives program and
+     * vault-ontology 352116c (caps v3 with cameras, streams and places; zorg.ttl carries the Ask provider classes). software.ttl gives program and
      * release labels (a release link reads "vault-searchd f10d3a4"); the two shapes files carry the group labels.
      */
     private val BUNDLED_TTL = listOf(
@@ -26,6 +26,7 @@ object CapsOntologyLoader {
         "caps/doorbell.ttl",
         "caps/zorg.ttl",
         "caps/software.ttl",
+        "caps/cameras.ttl",
         "caps/sync-status.shacl.ttl",
         "caps/software-inventory.shacl.ttl",
     )

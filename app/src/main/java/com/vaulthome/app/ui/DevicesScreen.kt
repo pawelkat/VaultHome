@@ -156,6 +156,16 @@ fun DevicesScreen(onBack: () -> Unit) {
     LaunchedEffect(live) { live.forEach { (id, l) -> if (l == Live.Online) seenStore.seen(id, System.currentTimeMillis()) } }
     val newcomers = ZorgDevicesView.newInZorg(model, registry, ps.alive, tokens, ps.evidence.keys)
     val parser = remember { CapsParser(CapsOntologyLoader.bundledTerms, CapsOntologyLoader.bundledContext) }
+    // New-in-Zorg devices are not cards, but a beacon there may publish cameras and streams.
+    val newcomerIds = newcomers.filter { "presence" in it.sources || "liveliness" in it.sources || "caps" in it.sources }
+        .map { it.id }.filterNot { it.endsWith(ProviderMonitor.HUB_SUFFIX) }.distinct()
+    LaunchedEffect(newcomerIds, ps.session) {
+        if (newcomerIds.isEmpty()) return@LaunchedEffect
+        while (true) {
+            withContext(Dispatchers.IO) { newcomerIds.forEach { ProviderMonitor.refresh(it) } }
+            delay(15_000)
+        }
+    }
 
     val tabs = remember(sections, newcomers, registry) { DeviceTabs.build(cards, newcomers, registry) }
     var selectedTab by rememberSaveable { mutableStateOf(DeviceTabs.ALL) }
@@ -188,6 +198,17 @@ fun DevicesScreen(onBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text((n.name?.let { "$it (${n.id})" } ?: n.id), style = MaterialTheme.typography.titleMedium, color = if (n.alive == true) Ink else Muted)
                     Text(state + " · " + n.sources.joinToString(" · "), color = toneColor(if (n.alive == true) StatusTone.Good else StatusTone.Neutral), style = MaterialTheme.typography.bodySmall)
+                    val cameras = DeviceCameraCaps(listOf(n.id), ps.evidence, model.members, registry.devices)
+                    if (!cameras.isEmpty) {
+                        val cameraKey = "${n.id}/new-camera-details"
+                        val open = SectionToggles.manual[cameraKey] ?: false
+                        Text(
+                            (if (open) "Hide cameras & streams · " else "Show cameras & streams · ") + cameras.summary(),
+                            color = Ink, style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.fillMaxWidth().clickable { SectionToggles.manual[cameraKey] = !open }.padding(vertical = 6.dp),
+                        )
+                        if (open) CapsCameraSection(cameras, showHeading = false)
+                    }
                 }
             }
         }
@@ -292,6 +313,32 @@ internal object SectionToggles {
 
 @Composable
 private fun Small(text: String, color: Color = Muted) = Text(text, color = color, style = MaterialTheme.typography.bodySmall)
+
+/** Camera details open together with the card's Details toggle, and can be folded away independently. */
+@Composable
+private fun DeviceCameraDetails(cardId: String, cameras: com.vaulthome.app.caps.CameraCaps) {
+    val key = "${cardId}/${CardSection.Cameras.name}"
+    val open = SectionToggles.manual[key] ?: true
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { SectionToggles.manual[key] = !open }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = (if (open) "Collapse " else "Expand ") + CardSection.Cameras.title,
+                tint = Muted, modifier = Modifier.size(18.dp),
+            )
+            Text(CardSection.Cameras.title, color = Ink, style = MaterialTheme.typography.labelMedium)
+            Text(
+                cameras.summary(), color = Muted, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+        }
+        if (open) CapsCameraSection(cameras, showHeading = false)
+    }
+}
 
 /** A collapsed-by-default detail section: chevron, title, one-line summary (and "problem" when it has one). */
 @Composable
@@ -418,6 +465,13 @@ private fun MemberCard(
                         DeviceCardDetails.syncProblem(summary, hubSummary, now),
                     ) { DeviceSyncBlock(summary, hubSummary, now, showSoftware = false) }
                 }
+                // Cameras and streams served or proxied here, or published by another device for this camera.
+                if (detailsOpen) {
+                    val cameraDevices = listOf(d.id, m.id, m.iri).distinct()
+                    val cameras = DeviceCameraCaps(cameraDevices, evidence, model.members, registry)
+                    if (!cameras.isEmpty) DeviceCameraDetails(card.id, cameras)
+                }
+
                 // Caps & software.
                 val software = ((summary?.software ?: emptyList()) + (hubSummary?.software ?: emptyList())).distinctBy { it.name to it.version }
                 val capsEv = ProviderMonitor.evidenceFor(d.id, registry)

@@ -84,6 +84,9 @@ object ProviderMonitor {
     fun restoreCache() {
         val loaded = store.all().filter { rec ->
             isFor(rec.json, rec.device)
+        }.map { rec ->
+            val clean = com.vaulthome.app.caps.CameraCredentials.sanitize(rec.json)
+            if (clean == rec.json) rec else rec.copy(json = clean).also(store::put)
         }
         if (loaded.isEmpty()) return
         mutable.update { s ->
@@ -247,7 +250,7 @@ object ProviderMonitor {
 
     private fun apply(
         device: String,
-        json: String,
+        receivedJson: String,
         source: CapsSource,
         atMs: Long,
         stale: Boolean,
@@ -257,6 +260,7 @@ object ProviderMonitor {
         propsJson: String? = null,
         registryJson: String? = null,
     ) {
+        val json = com.vaulthome.app.caps.CameraCredentials.sanitize(receivedJson)
         val old = ProviderManifest.outdated(json)?.takeIf { CapsDocument.describes(json, device) }
         val providers = if (old != null) null else ProviderManifest.forDevice(json, device)
         // Documents without provider nodes (sync status, software inventory, ZenohSession) are still this device's caps.

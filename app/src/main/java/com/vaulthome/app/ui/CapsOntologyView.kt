@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,11 +48,11 @@ private val ErrorColor = Color(0xFFE05A5A)
 private val CardBg = Color(0xFF141414)
 
 /** Pure view state for the ontology caps view: parsed document plus the mismatch issues. */
-data class CapsOntologyState(val doc: CapsDoc?, val issues: List<CapsIssue>)
+data class CapsOntologyState(val doc: CapsDoc?, val issues: List<CapsIssue>, val terms: OntologyTerms? = null)
 
 fun buildCapsOntologyState(ev: CapsEvidence, terms: OntologyTerms, context: JsonLdContext, ctx: CapsContext): CapsOntologyState {
-    val doc = CapsParser(terms, context).parse(ev.rawJson)
-    return CapsOntologyState(doc, if (doc == null) emptyList() else CapsRules.evaluate(doc, ctx))
+    val doc = CapsParser(terms, context).parse(com.vaulthome.app.caps.CameraCredentials.sanitize(ev.rawJson))
+    return CapsOntologyState(doc, if (doc == null) emptyList() else CapsRules.evaluate(doc, ctx), terms)
 }
 
 /** Ontology-rendered caps: labels and help from the ontology, one card per node, relative times, progress, mismatches. */
@@ -67,6 +68,21 @@ fun CapsOntologyBody(ev: CapsEvidence, state: CapsOntologyState, nowMs: Long = S
         }
         if (!doc.isGraph) Text("No JSON-LD graph in this document; shown as one node.", color = Muted, style = MaterialTheme.typography.bodySmall)
         CapsRules.general(state.issues).forEach { IssueRow(it) }
+        val cameraContext = androidx.compose.ui.platform.LocalContext.current
+        val cameraMonitor by com.vaulthome.app.ask.ProviderMonitor.state.collectAsStateWithLifecycle()
+        val cameraApp = cameraContext.applicationContext as? com.vaulthome.app.VaultHomeApp
+        val cameraData = remember(ev.device, ev.rawJson, state, cameraMonitor.evidence) {
+            val device = ev.device.removeSuffix(com.vaulthome.app.ask.ProviderMonitor.HUB_SUFFIX)
+            val members = cameraApp?.graph?.zorg?.state?.value?.members.orEmpty()
+            val registry = cameraApp?.graph?.deviceRegistry?.state?.value?.registry?.devices.orEmpty()
+            val ids = (listOf(device) + members.filter { it.id == device }.map { it.iri }).distinct()
+            val others = cameraMonitor.evidence.filter { (k, v) -> !(k == ev.device && v.rawJson == ev.rawJson) }
+            deviceCameraCaps(
+                ids, others, state.terms ?: com.vaulthome.app.caps.CapsOntologyLoader.bundledTerms,
+                members, registry, own = doc,
+            )
+        }
+        CapsCameraSection(cameraData)
         if (doc.nodes.isEmpty()) Text("The graph has no nodes.", color = Muted, style = MaterialTheme.typography.bodySmall)
         doc.nodes.forEach { NodeCard(it, state.issues, nowMs, depth = 0) }
         doc.schemaVersion?.let { Text("schemaVersion $it", color = Muted, style = MaterialTheme.typography.labelSmall) }

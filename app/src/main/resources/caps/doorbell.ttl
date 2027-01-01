@@ -350,9 +350,9 @@ vault:maxTurns a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:comment "Optional cap on how many turns a GrokCli job may take (integer >= 1). The worker computes a budget of 1, or of its host-local approved budget (VAULT_DOORBELL_GROK_MAX_TURNS_APPROVED, default 30) only when approved is true and from is on that worker's trusted-sender list. maxTurns may only lower that budget; it is clamped to the budget and can never raise it. Omit to use the budget as-is. QwenProxy ignores this field." .
 
 vault:sessionRef a owl:DatatypeProperty, owl:FunctionalProperty ;
-    rdfs:label "session ref" ; rdfs:domain vault:DoorbellRequest ; rdfs:range xsd:string ;
-    vault:jsonField "sessionRef" ; vault:jsonDoc "request" ;
-    rdfs:comment "Optional agent session id to resume (for example a Strands session that an earlier request started on the same worker). Omit to start a new session. The worker decides which session ids it knows and what a valid id looks like; on the wire it is one non-empty string. Additive to doorbell v1 (2026-12-12): requests without it stay valid." .
+    rdfs:label "session ref" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:DoorbellRequest vault:DoorbellCallback vault:DoorbellResultNote ) ] ; rdfs:range xsd:string ;
+    vault:jsonField "sessionRef" ; vault:jsonDoc "request", "callback", "result-note" ;
+    rdfs:comment "Optional agent session id. On a request, request record, or request note: the session id to resume on that worker (omit to start a new session). On a callback or result note: the session id that ran (started or resumed), so callers such as VaultHome can continue the same session on follow-up requests. Non-empty string; omit when unknown or inapplicable, never JSON null. Additive to doorbell v1." .
 
 vault:requestBody a owl:DatatypeProperty, owl:FunctionalProperty ;
     rdfs:label "body" ; rdfs:domain [ a owl:Class ; owl:unionOf ( vault:DoorbellRequest vault:DoorbellResultNote ) ] ; rdfs:range xsd:string ;
@@ -431,3 +431,69 @@ vault:deliveredVia a owl:ObjectProperty, owl:FunctionalProperty ;
     rdfs:label "delivered via" ; rdfs:domain vault:DoorbellRequest ; rdfs:range vault:DeliveryChannel ;
     vault:jsonField "deliveredVia" ; vault:jsonDoc "request" ;
     rdfs:comment "How this request was offered: as a vault note, as a Zenoh doorbell message, or both. Optional; omit when unknown (equivalent to ZenohMessage for a JSON-LD message on vault/request/<workerId>). A request note is always delivered as a vault note, so on a note it is VaultNote or Both, and a tool that reads a note from Agents/Requests/ takes VaultNote when the key is absent. When VaultNote or Both, to must be one named worker id (see toActor)." .
+
+# ---- Resumable agent sessions (2026-12-26) ---------------------------------
+# Models a multi-turn coding-agent or Ask conversation that can be paused and
+# resumed later (for example from VaultHome) by passing its sessionId as
+# sessionRef on follow-up doorbell requests.
+
+vault:AgentSession a owl:Class ;
+    rdfs:label "Agent session" ;
+    vault:jsonValue "AgentSession" ;
+    rdfs:comment "A resumable multi-turn conversation or coding-agent session with a worker or ask provider, identified by sessionId (which matches sessionRef on doorbell requests, callbacks, and result notes)." .
+
+vault:SessionStatus a owl:Class ;
+    rdfs:label "Session status" ;
+    rdfs:comment "Lifecycle status of a resumable AgentSession." .
+
+vault:SessionActive a vault:SessionStatus, owl:NamedIndividual ;
+    rdfs:label "active" ; vault:jsonValue "SessionActive" ;
+    rdfs:comment "The session is currently open or in use." .
+
+vault:SessionPaused a vault:SessionStatus, owl:NamedIndividual ;
+    rdfs:label "paused" ; vault:jsonValue "SessionPaused" ;
+    rdfs:comment "The session is idle and can be resumed later via sessionRef." .
+
+vault:SessionCompleted a vault:SessionStatus, owl:NamedIndividual ;
+    rdfs:label "completed" ; vault:jsonValue "SessionCompleted" ;
+    rdfs:comment "The session finished cleanly and is archived for reference or resumption." .
+
+vault:SessionFailed a vault:SessionStatus, owl:NamedIndividual ;
+    rdfs:label "failed" ; vault:jsonValue "SessionFailed" ;
+    rdfs:comment "The session ended in an error or unrecoverable failure." .
+
+vault:sessionId a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "session id" ; rdfs:domain vault:AgentSession ; rdfs:range xsd:string ;
+    rdfs:comment "Stable identifier of the session, matching the wire sessionRef value used to resume it." .
+
+vault:sessionTitle a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "session title" ; rdfs:domain vault:AgentSession ; rdfs:range xsd:string ;
+    rdfs:comment "Optional short human-readable title or summary of the session." .
+
+vault:sessionStatus a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "session status" ; rdfs:domain vault:AgentSession ; rdfs:range vault:SessionStatus ;
+    rdfs:comment "Current lifecycle status of the AgentSession." .
+
+vault:sessionWorker a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "session worker" ; rdfs:domain vault:AgentSession ; rdfs:range xsd:string ;
+    rdfs:comment "Optional workerId (lower-case kebab) that owns or last ran this session." .
+
+vault:sessionCreatedAt a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "session created at" ; rdfs:domain vault:AgentSession ; rdfs:range xsd:dateTime ;
+    rdfs:comment "When the session was created (aware ISO-8601 dateTime)." .
+
+vault:sessionLastActiveAt a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:label "session last active at" ; rdfs:domain vault:AgentSession ; rdfs:range xsd:dateTime ;
+    rdfs:comment "When the session last had a turn or activity (aware ISO-8601 dateTime)." .
+
+vault:resumedFrom a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:label "resumed from" ; rdfs:domain vault:AgentSession ; rdfs:range vault:AgentSession ;
+    rdfs:comment "Optional link to an earlier AgentSession that this session was resumed or branched from." .
+
+vault:sessionRequest a owl:ObjectProperty ;
+    rdfs:label "session request" ; rdfs:domain vault:AgentSession ; rdfs:range vault:DoorbellRequest ;
+    rdfs:comment "Optional link to a DoorbellRequest (or DoorbellRequestRecord) belonging to this session. Repeatable." .
+
+vault:sessionResultRef a owl:DatatypeProperty ;
+    rdfs:label "session result ref" ; rdfs:domain vault:AgentSession ; rdfs:range xsd:string ;
+    rdfs:comment "Optional vault-relative path (Agents/Results/YYYY-MM/<id>.md) of a result note produced during this session. Repeatable." .
