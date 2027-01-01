@@ -1,11 +1,8 @@
 package com.vaulthome.app.ui
 
-import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -102,6 +99,7 @@ internal fun deviceCameraCaps(
     registry: List<RegDevice> = emptyList(),
     own: CapsDoc? = null,
     recordedHosts: Map<String, List<String>> = emptyMap(),
+    includeAll: Boolean = false,
 ): CameraCaps {
     val sources = ArrayList<CameraCapsBuilder.Source>()
     val primary = devices.firstOrNull()
@@ -113,6 +111,7 @@ internal fun deviceCameraCaps(
         ),
     )
     for ((key, ev) in ordered) {
+        if (includeAll) continue
         if (ev.source == CapsSource.Registry || !CameraCapsBuilder.relevant(ev.rawJson)) continue
         val doc = CameraDocCache.get(ev.rawJson, terms) ?: continue
         sources += CameraCapsBuilder.Source(key, doc)
@@ -135,7 +134,7 @@ internal fun deviceCameraCaps(
     for ((_, ev) in ordered.sortedBy { if (it.value.stale) 1 else 0 }) {
         if (ev.source != CapsSource.Registry) hosts.merge(HostDocCache.get(ev.rawJson))
     }
-    return CameraCapsBuilder.of(sources, devices, terms, deviceHosts = hosts.map())
+    return CameraCapsBuilder.of(sources, devices, terms, deviceHosts = hosts.map(), includeAll = includeAll)
 }
 
 @Composable
@@ -181,7 +180,7 @@ fun CapsCameraSection(data: CameraCaps, showHeading: Boolean = true) {
             ) {
                 Text(camera.title, color = Ink, style = MaterialTheme.typography.titleSmall)
                 camera.lines.forEach { CameraLineRow(it) }
-                camera.streams.forEach { CameraStreamCard(it) }
+                camera.streams.forEach { CameraStreamCard(it, camera.id) }
             }
         }
         data.otherStreams.forEach { CameraStreamCard(it) }
@@ -197,7 +196,7 @@ private fun CameraLineRow(line: CameraLine) {
 }
 
 @Composable
-private fun CameraStreamCard(stream: CameraStreamInfo) {
+private fun CameraStreamCard(stream: CameraStreamInfo, cameraId: String = stream.id) {
     val ctx = LocalContext.current
     Column(
         Modifier.fillMaxWidth()
@@ -234,7 +233,7 @@ private fun CameraStreamCard(stream: CameraStreamInfo) {
                 Text(if (stream.isFullUrl) "Stream URL" else "Stream endpoint", color = Muted, style = MaterialTheme.typography.labelSmall)
                 val open = stream.openUrl
                 val rowModifier = if (open != null) Modifier.fillMaxWidth().clickable(onClickLabel = "Open in external player") {
-                    openStream(ctx, open)
+                    StreamIntents.open(ctx, cameraId, open)
                 } else Modifier.fillMaxWidth()
                 Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val url = stream.openUrl
@@ -246,7 +245,7 @@ private fun CameraStreamCard(stream: CameraStreamInfo) {
                             fontFamily = FontFamily.Monospace,
                             textDecoration = TextDecoration.Underline,
                             modifier = Modifier.weight(1f).clickable(onClickLabel = "Open in external player") {
-                                openStream(ctx, url)
+                                StreamIntents.open(ctx, cameraId, url)
                             },
                         )
                     } else {
@@ -270,16 +269,5 @@ private fun CameraStreamCard(stream: CameraStreamInfo) {
                 }
             }
         }
-    }
-}
-
-internal fun streamViewIntent(url: String): Intent? =
-    if (CameraCapsBuilder.playable(url)) Intent(Intent.ACTION_VIEW, Uri.parse(url)) else null
-
-private fun openStream(ctx: Context, url: String) {
-    val intent = streamViewIntent(url) ?: return
-    if (ctx is Application) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { ctx.startActivity(intent) }.onFailure {
-        Toast.makeText(ctx, "No app can open this stream", Toast.LENGTH_SHORT).show()
     }
 }

@@ -28,6 +28,7 @@
 
     <queries>
         <package android:name="md.obsidian" />
+        <package android:name="com.pawelkat.vaultcam" />
         <package android:name="org.schabi.newpipe" />
         <package android:name="com.google.android.youtube" />
         <intent>
@@ -37,6 +38,18 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="obsidian" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="rtsp" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="rtsps" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" />
         </intent>
     </queries>
 

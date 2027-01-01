@@ -19,6 +19,9 @@ data class CameraStreamInfo(
     val stateLabel: String?,
     /** Why only endpoint parts are shown. */
     val addressNote: String? = null,
+    val resolution: String? = null,
+    val codec: String? = null,
+    val protocol: String? = null,
 )
 
 data class CameraInfo(
@@ -169,6 +172,7 @@ object CameraCapsBuilder {
         terms: OntologyTerms = CapsOntologyLoader.bundledTerms,
         hosts: Map<String, String> = emptyMap(),
         deviceHosts: Map<String, List<String>> = emptyMap(),
+        includeAll: Boolean = false,
     ): CameraCaps {
         val wanted = devices.filter { it.isNotBlank() }.map(::normalize).toSet()
         val cameras = LinkedHashMap<String, CameraInfo>()
@@ -181,7 +185,7 @@ object CameraCapsBuilder {
         val addresses = known.map()
         // Sources are in priority order: the first copy of a node wins.
         for (src in sources) {
-            val part = runCatching { one(src, wanted, terms, addresses) }.getOrDefault(CameraCaps())
+            val part = runCatching { one(src, wanted, terms, addresses, includeAll) }.getOrDefault(CameraCaps())
             for (c in part.cameras) {
                 val ck = cameras.keys.firstOrNull { normalize(it) == normalize(c.id) } ?: c.id
                 val fresh = c.streams.filter { seenStreams.add(normalize(it.id)) }
@@ -193,7 +197,7 @@ object CameraCapsBuilder {
         return CameraCaps(cameras.values.toList(), others.values.toList())
     }
 
-    private fun one(src: Source, wanted: Set<String>, terms: OntologyTerms, hosts: Map<String, List<String>>): CameraCaps {
+    private fun one(src: Source, wanted: Set<String>, terms: OntologyTerms, hosts: Map<String, List<String>>, includeAll: Boolean = false): CameraCaps {
         val nodes = CapsRules.flatten(src.doc.nodes)
         if (nodes.none { it.hasType("Camera") || it.hasType("CameraStream") }) return CameraCaps()
         val byId = LinkedHashMap<String, CapsNode>()
@@ -245,6 +249,7 @@ object CameraCapsBuilder {
 
         val streamNodes = nodes.filter { s ->
             if (!s.hasType("CameraStream")) return@filter false
+            if (includeAll) return@filter true
             val cameraRef = first(s, "streamOf")
             val camera = node(cameraRef)
             anyMine(s, "servedBy") || anyMine(s, "proxiedBy") || mine(cameraRef) ||
@@ -254,7 +259,7 @@ object CameraCapsBuilder {
 
         val selected = LinkedHashMap<String, CapsNode>()
         for (c in nodes.filter { it.hasType("Camera") }) {
-            if (ownCamera(c) || (publisher && c.id == null && refs(c, "builtInto").isEmpty())) selected[normalize(id(c))] = c
+            if (includeAll || ownCamera(c) || (publisher && c.id == null && refs(c, "builtInto").isEmpty())) selected[normalize(id(c))] = c
         }
         for (s in streamNodes) {
             val c = node(first(s, "streamOf")) ?: continue
@@ -405,6 +410,9 @@ object CameraCapsBuilder {
                 state = state,
                 stateLabel = stateText?.let { R(it) },
                 addressNote = if (full == null) note?.let { R(it) } else null,
+                resolution = listOfNotNull(resolution, fps?.let { it + " fps" }).joinToString(" · ").ifEmpty { null }?.let { R(it) },
+                codec = format?.let { R(it) },
+                protocol = protocols.ifEmpty { null }?.let { R(it) },
             )
         }
 

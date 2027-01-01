@@ -51,10 +51,25 @@ graph has a chain.
 ## Type tabs
 
 The Devices page starts with **All**, followed by a scrollable Material 3 tab for each device type present, with counts.
-Types come from the ontology nature (phones, computers, watches, e-readers, cameras, embedded devices). Members without a
-nature fall back to their devices.json kind and then to a router/hub, worker-host or bridge role; anything else is
-**Other**. "New in Zorg" entries are classified the same way. Each device appears in exactly one type tab. **All** keeps
+Types are derived at runtime from the ontology class hierarchy (see below). A device can appear in several tabs.
+"New in Zorg" entries use their known ontology types; devices without a matching type remain under All. All keeps
 the role sections. The selected tab survives leaving and returning to the page.
 
 Cards combine their metadata into fewer lines. **Show details** reveals the existing detail sections; problem sections,
 power status and power buttons remain visible while the card is compact.
+
+## Ontology-derived tabs and camera streams
+
+The Devices page derives its tabs from the ontology in `zorg/DeviceTabs.kt`. After **All**, each direct subclass of
+`vault:Device` becomes a tab, labelled with `rdfs:label` and sorted alphabetically; empty tabs are hidden. A device matches
+when any of its `rdf:type` values is that class or a transitive subclass. The vault's `Ontology/` copy is read first;
+bundled schema files fill in only when the corresponding vault file is absent. Icons are an app-side map by class IRI
+(`ui/DeviceTabIcons.kt`), with a generic fallback.
+
+`vault:Camera` is currently not a subclass of `vault:Device`, so an app-only fallback adds the Camera tab after checking
+the hierarchy. The fallback disappears automatically when the ontology makes it a subclass of `vault:Device`.
+
+The Camera tab lists every camera and stream from the ontology and caps, plus the devices that host or serve them
+(`vault:builtInto`, `vault:hostedOn`, `vault:servedBy`, `vault:proxiedBy`). URLs use the same resolver as the device
+cards. Tapping a stream tries VaultCam, then an Android view chooser, then copies the URL
+(`ui/StreamIntents.kt`).
