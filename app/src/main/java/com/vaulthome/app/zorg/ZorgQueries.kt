@@ -19,6 +19,7 @@ object Z {
     const val TOOL_WORKER = ZORG + "ToolWorker"
     const val COMPUTING = ZORG + "ComputingDevice"
     const val EMBEDDED = ZORG + "EmbeddedDevice"
+    const val CAMERA = VAULT + "Camera"
     const val POWER_CONTROLLER = ZORG + "PowerController"
     const val HOSTED_ON = VAULT + "hostedOn"
     const val WORKER_ID = VAULT + "workerId"
@@ -69,7 +70,7 @@ object Z {
         RECOMMENDED_AGENT, RECOMMENDATION,
     )
     /** Role and nature axes, plus the agent kinds (IntelligentAgent, ToolWorker), so subclasses such as zorg:AutonomousAgent count. */
-    val AXES = listOf(MEMBER, AGENT, COMPUTING, EMBEDDED, INTELLIGENT_AGENT, TOOL_WORKER)
+    val AXES = listOf(MEMBER, AGENT, COMPUTING, EMBEDDED, CAMERA, INTELLIGENT_AGENT, TOOL_WORKER)
 
     fun local(iri: String): String = iri.substringAfterLast('#').substringAfterLast('/')
 }

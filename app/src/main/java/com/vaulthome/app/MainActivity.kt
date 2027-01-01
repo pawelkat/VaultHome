@@ -128,7 +128,9 @@ class MainActivity : ComponentActivity() {
                             openNote.value = path
                         },
                     )
-                    showDevices -> com.vaulthome.app.ui.DevicesScreen(onBack = { com.vaulthome.app.devices.DevicesNav.hide() })
+                    showDevices -> holder.SaveableStateProvider("devices") {
+                        com.vaulthome.app.ui.DevicesScreen(onBack = { com.vaulthome.app.devices.DevicesNav.hide() })
+                    }
                     showProviders -> com.vaulthome.app.ui.ProvidersScreen(onBack = { com.vaulthome.app.ask.ProvidersNav.hide() })
                     showSettings -> SettingsScreen(
                         viewModel = viewModel,
