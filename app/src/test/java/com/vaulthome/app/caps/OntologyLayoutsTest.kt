@@ -45,7 +45,7 @@ class OntologyLayoutsTest {
             .mapNotNull { it.subject.resolvedIri }.toSet()
 
     private fun bundledCapsTexts(): List<String> =
-        listOf("core.ttl", "doorbell.ttl", "zorg.ttl", "software.ttl", "sync-status.shacl.ttl", "software-inventory.shacl.ttl")
+        listOf("core.ttl", "doorbell.ttl", "zorg.ttl", "software.ttl", "cameras.ttl", "sync-status.shacl.ttl", "software-inventory.shacl.ttl")
             .map { CapsOntologyLoader.resourceText("caps/$it")!! }
 
     @Test fun fixturesHaveBothLayouts() {
@@ -79,8 +79,8 @@ class OntologyLayoutsTest {
             assertEquals(name, "TowerX", loaded.terms.label("https://pawelkat.github.io/vault-ontology/id/towerx"))
             assertEquals(name, "Nitro 5 Grok Build doorbell", loaded.terms.label("https://pawelkat.github.io/vault-ontology/id/worker-nitro5-grok"))
         }
-        // Today's flat copy: 615 labelled subjects (bundled caps terms + vault copy).
-        assertEquals(615, counts.getValue("flat").size)
+        // Today's flat copy: 673 labelled subjects (bundled caps terms + vault copy).
+        assertEquals(673, counts.getValue("flat").size)
         // Subfolders add the member list instances/zorg.ttl, which the flat copy lacks: 2 more labelled subjects, none lost.
         val gained = counts.getValue("subfolders") - counts.getValue("flat")
         assertEquals(emptySet<String>(), counts.getValue("flat") - counts.getValue("subfolders"))
@@ -88,7 +88,7 @@ class OntologyLayoutsTest {
             setOf("https://pawelkat.github.io/vault-ontology/id/note4c-bridge", "https://pawelkat.github.io/vault-ontology/id/s24-zmonitor"),
             gained,
         )
-        assertEquals(617, counts.getValue("subfolders").size)
+        assertEquals(675, counts.getValue("subfolders").size)
         CapsOntologyLoader.resetForTests()
     }
 
