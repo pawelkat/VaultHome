@@ -167,7 +167,26 @@ fun DevicesScreen(onBack: () -> Unit) {
         }
     }
 
-    val tabs = remember(sections, newcomers, registry) { DeviceTabs.build(cards, newcomers, registry) }
+    val cameraCatalog = rememberCameraCatalog(ps.evidence, ps.alive, model.members, registry.devices)
+    val alreadyPolled = (
+        (cards.map { it.reg } + registryOnly).filterNot { it.isPowerBoard }.map { it.id } + newcomerIds
+    ).toSet()
+    val cameraHosts = cameraCatalog.queryDevices.filterNot { it in alreadyPolled }
+    LaunchedEffect(cameraHosts, ps.session) {
+        if (cameraHosts.isEmpty() || !ps.session) return@LaunchedEffect
+        while (true) {
+            withContext(Dispatchers.IO) { cameraHosts.forEach { ProviderMonitor.refresh(it) } }
+            delay(15_000)
+        }
+    }
+    val tabs = remember(sections, newcomers, registry, cameraCatalog.cameras, cameraCatalog.deviceTypes, cameraCatalog.hierarchy) {
+        DeviceTabs.build(
+            cards, newcomers, registry,
+            cameras = cameraCatalog.cameras,
+            hierarchy = cameraCatalog.hierarchy,
+            deviceTypes = cameraCatalog.deviceTypes,
+        )
+    }
     var selectedTab by rememberSaveable { mutableStateOf(DeviceTabs.ALL) }
     val selectedIndex = DeviceTabs.indexOf(tabs, selectedTab)
     // Forget a tab only when the loaded graph no longer has that type (not during the initial empty load).
@@ -243,7 +262,19 @@ fun DevicesScreen(onBack: () -> Unit) {
                     onClick = { selectedTab = tab.key },
                     selectedContentColor = Ink,
                     unselectedContentColor = Muted,
-                    text = { Text(tab.label, maxLines = 1) },
+                    text = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                DeviceTabIcons.forClass(tab.classIri),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(tab.label, maxLines = 1)
+                        }
+                    },
                 )
             }
         }
@@ -255,7 +286,22 @@ fun DevicesScreen(onBack: () -> Unit) {
                     .verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (tab.isAll()) {
+                if (tab.cameras != null) {
+                    CamerasTabContent(
+                        tab.cameras,
+                        loading = cameraCatalog.loading,
+                        empty = tab.cards.isEmpty() && tab.newcomers.isEmpty(),
+                    )
+                    if (tab.cards.isNotEmpty() || tab.newcomers.isNotEmpty()) {
+                        Text(
+                            "Camera and hosting devices",
+                            color = Ink,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                    tab.cards.forEach { card -> key(card.id) { memberCard(card) } }
+                } else if (tab.isAll()) {
                     sections.forEach { section ->
                         Text(
                             section.title, style = MaterialTheme.typography.titleSmall,

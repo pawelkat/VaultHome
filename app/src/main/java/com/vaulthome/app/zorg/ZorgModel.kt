@@ -52,6 +52,8 @@ data class ZorgMember(
     val power: ZorgPowerChain? = null,
     /** Devices this member's controllers switch (the TowerX power board). */
     val controls: List<ZorgPowerChain> = emptyList(),
+    /** All rdf:type IRIs, used to derive Devices tabs from the ontology hierarchy. */
+    val types: List<String> = emptyList(),
 ) {
     val roleLocals: List<String> get() = roles.map { it.local }
     val nature: ZorgClass? get() = natures.firstOrNull()
@@ -307,6 +309,7 @@ data class ZorgModel(
                     services = servicesByHost[iri].orEmpty().filter { it.iri !in agentIris },
                     power = chains.filter { it.device == iri }.minByOrNull { it.controller },
                     controls = chains.filter { it.board == iri }.sortedBy { it.device },
+                    types = types,
                 )
             }.sortedBy { it.id }
             return ZorgModel(

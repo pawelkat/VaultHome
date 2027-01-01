@@ -118,9 +118,10 @@ class CapsCameraViewTest {
         val activity = context as android.app.Activity
         val started = shadowOf(activity).nextStartedActivity
             ?: shadowOf(ctx as Application).nextStartedActivity
-        assertTrue("An external viewer intent was started", started != null)
-        assertEquals(Intent.ACTION_VIEW, started.action)
-        assertEquals(url, started.data.toString())
+        assertTrue("A VaultCam viewer intent was started", started != null)
+        assertEquals(StreamIntents.ACTION_OPEN_STREAM, started.action)
+        assertEquals(StreamIntents.VAULTCAM_PACKAGE, started.getPackage())
+        assertEquals(url, started.getStringExtra(StreamIntents.EXTRA_URL))
         assertNull(streamViewIntent("file:///tmp/video"))
     }
 

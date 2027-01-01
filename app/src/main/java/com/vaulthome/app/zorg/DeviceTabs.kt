@@ -1,18 +1,101 @@
 package com.vaulthome.app.zorg
 
+import com.vaulthome.app.caps.CameraCapsBuilder
+import com.vaulthome.app.caps.CatalogCamera
 import com.vaulthome.app.devices.DeviceRegistry
+import com.vaulthome.app.ttl.Turtle
+import com.vaulthome.app.ttl.TurtleDocument
+import java.util.Locale
 
-enum class DeviceType(val title: String) {
-    Phones("Phones"),
-    Computers("Computers"),
-    Watches("Watches"),
-    EReaders("E-readers"),
-    Cameras("Cameras"),
-    Embedded("Embedded devices"),
-    Routers("Routers & hubs"),
-    Workers("Workers"),
-    Bridges("Bridges"),
-    Other("Other"),
+/** The class hierarchy read from the ontology. There are no built-in tab definitions. */
+class DeviceClassHierarchy(
+    private val parents: Map<String, Set<String>> = emptyMap(),
+    private val labels: Map<String, List<Label>> = emptyMap(),
+) {
+    data class Label(val text: String, val language: String?)
+    data class TabClass(val iri: String, val label: String, val camera: Boolean, val cameraFallback: Boolean = false)
+
+    fun ancestors(type: String): Set<String> {
+        val seen = LinkedHashSet<String>()
+        val todo = ArrayDeque<String>()
+        todo.add(type)
+        while (todo.isNotEmpty()) {
+            val x = todo.removeFirst()
+            if (seen.add(x)) todo.addAll(parents[x].orEmpty())
+        }
+        return seen
+    }
+
+    fun isA(types: Collection<String>, cls: String): Boolean = types.any { cls == it || cls in ancestors(it) }
+
+    private fun label(iri: String): String {
+        val ls = labels[iri].orEmpty().filter { it.text.isNotBlank() }
+        return (ls.firstOrNull { it.language.equals("en", true) || it.language?.lowercase(Locale.ROOT)?.startsWith("en-") == true }
+            ?: ls.firstOrNull { it.language == null }
+            ?: ls.firstOrNull())?.text ?: Z.local(iri)
+    }
+
+    /** Direct subclasses of vault:Device, sorted by their ontology label. */
+    fun tabClasses(): List<TabClass> {
+        val direct = parents.filter { (child, ps) -> DEVICE in ps && child != DEVICE }.keys
+        val sorted = direct.sortedWith(compareBy<String>({ label(it).lowercase(Locale.ROOT) }, { it }))
+        val cameraTabs = sorted.filter { isA(listOf(CAMERA), it) }
+        val cameraTab = cameraTabs.firstOrNull { it == CAMERA } ?: cameraTabs.firstOrNull()
+        val out = sorted.map { TabClass(it, label(it), camera = it == cameraTab) }.toMutableList()
+
+        // FALLBACK (app only): in the current ontology vault:Camera is not an rdfs:subClassOf vault:Device.
+        // Keep a Camera tab so cameras and their hosts remain visible. This branch stops adding anything
+        // as soon as the ontology declares the relationship. No ontology term is created or changed.
+        if (!isA(listOf(CAMERA), DEVICE)) {
+            out += TabClass(CAMERA, label(CAMERA), camera = true, cameraFallback = true)
+            out.sortWith(compareBy<TabClass>({ it.label.lowercase(Locale.ROOT) }, { it.iri }))
+        }
+        return out
+    }
+
+    companion object {
+        const val DEVICE = Z.VAULT + "Device"
+        const val CAMERA = Z.VAULT + "Camera"
+        const val CAMERA_STREAM = Z.VAULT + "CameraStream"
+        val EMPTY = DeviceClassHierarchy()
+
+        fun parse(documents: List<String>): DeviceClassHierarchy =
+            fromDocuments(documents.mapNotNull { t -> runCatching { Turtle.parse(t) }.getOrNull() })
+
+        /** Earlier documents (the vault) win for labels. */
+        fun fromDocuments(documents: List<TurtleDocument>): DeviceClassHierarchy {
+            val parents = LinkedHashMap<String, MutableSet<String>>()
+            val labels = LinkedHashMap<String, MutableList<Label>>()
+            val classes = HashSet<String>()
+            for (d in documents) for (t in d.triples) {
+                val s = t.subject.resolvedIri ?: continue
+                if (t.predicate.resolvedIri == Z.SUBCLASS) {
+                    val o = t.obj.resolvedIri ?: continue
+                    parents.getOrPut(s) { LinkedHashSet() } += o
+                    classes += s
+                    classes += o
+                }
+                if (t.predicate.resolvedIri == Z.TYPE &&
+                    t.obj.resolvedIri in setOf("http://www.w3.org/2002/07/owl#Class", Z.RDFS + "Class")
+                ) classes += s
+            }
+            for (d in documents) {
+                val current = LinkedHashMap<String, MutableList<Label>>()
+                for (t in d.triples) {
+                    val s = t.subject.resolvedIri ?: continue
+                    if (s !in classes || t.predicate.resolvedIri != Z.LABEL) continue
+                    val display = t.obj.display
+                    val end = maxOf(display.lastIndexOf(34.toChar()), display.lastIndexOf(39.toChar()))
+                    val suffix = if (end >= 0) display.substring(end + 1) else ""
+                    val lang = suffix.takeIf { it.startsWith("@") }?.removePrefix("@")
+                    current.getOrPut(s) { ArrayList() } +=
+                        Label(com.vaulthome.app.caps.OntologyTerms.literalText(display), lang)
+                }
+                for ((s, ls) in current) if (s !in labels) labels[s] = ls
+            }
+            return DeviceClassHierarchy(parents, labels)
+        }
+    }
 }
 
 data class DeviceTab(
@@ -20,77 +103,63 @@ data class DeviceTab(
     val title: String,
     val cards: List<DeviceCard>,
     val newcomers: List<NewInZorg> = emptyList(),
+    /** Camera entries rendered with stream details; null for a tab of ordinary device cards. */
+    val cameras: List<CatalogCamera>? = null,
+    val classIri: String = key,
 ) {
-    val count: Int get() = cards.size + newcomers.size
-    val label: String get() = "$title $count"
+    val count: Int get() = cards.size + newcomers.size + cameras.orEmpty().size
+    val label: String get() = title + " " + count
     fun isAll() = key == DeviceTabs.ALL
 }
 
-/** Devices page tabs: every visible device and "New in Zorg" entry is in exactly one type tab. */
 object DeviceTabs {
     const val ALL = "all"
+    private fun n(id: String) = CameraCapsBuilder.normalize(id)
 
-    private val natures = linkedMapOf(
-        "Phone" to DeviceType.Phones,
-        "Computer" to DeviceType.Computers,
-        "Laptop" to DeviceType.Computers,
-        "Server" to DeviceType.Computers,
-        "Workstation" to DeviceType.Computers,
-        "CloudHost" to DeviceType.Computers,
-        "Watch" to DeviceType.Watches,
-        "EReader" to DeviceType.EReaders,
-        "Camera" to DeviceType.Cameras,
-        "MicrocontrollerBoard" to DeviceType.Embedded,
-        "EmbeddedDevice" to DeviceType.Embedded,
-    )
+    fun build(
+        cards: List<DeviceCard>,
+        newcomers: List<NewInZorg>,
+        registry: DeviceRegistry,
+        cameras: List<CatalogCamera> = emptyList(),
+        hierarchy: DeviceClassHierarchy = DeviceClassHierarchy.EMPTY,
+        deviceTypes: Map<String, Set<String>> = emptyMap(),
+    ): List<DeviceTab> {
+        // Cache ancestor sets because many devices share the same types.
+        val closureCache = HashMap<String, Set<String>>()
+        fun closure(types: Collection<String>): Set<String> =
+            types.flatMapTo(LinkedHashSet()) { t -> closureCache.getOrPut(t) { hierarchy.ancestors(t) } }
+        fun extra(ids: Collection<String>): Set<String> =
+            ids.flatMapTo(LinkedHashSet()) { deviceTypes[n(it)].orEmpty() }
 
-    private fun registryType(kind: String?): DeviceType? = when (kind?.trim()?.lowercase()) {
-        "phone" -> DeviceType.Phones
-        "pc", "computer", "laptop", "server", "cloud" -> DeviceType.Computers
-        "watch" -> DeviceType.Watches
-        "ereader", "e-reader" -> DeviceType.EReaders
-        "camera" -> DeviceType.Cameras
-        "power-board", "esp32", "embedded" -> DeviceType.Embedded
-        "router", "hub" -> DeviceType.Routers
-        "worker" -> DeviceType.Workers
-        "bridge" -> DeviceType.Bridges
-        else -> null
-    }
-
-    /**
-     * What the device is (ontology nature) wins. Without a nature: the devices.json kind, then the Zorg role.
-     * A device whose declared types are all unknown goes to [DeviceType.Other].
-     */
-    fun typeOf(card: DeviceCard): DeviceType {
-        val m = card.member
-        if (m.natures.isNotEmpty()) {
-            val have = m.natures.map { it.local }.toSet()
-            return natures.entries.firstOrNull { it.key in have }?.value ?: DeviceType.Other
+        val cardTypes = cards.map { c ->
+            closure(
+                c.member.types + (c.member.natures + c.member.roles).map { it.iri } +
+                    extra(listOf(c.id, c.member.iri)),
+            )
         }
-        if (card.hasRegistryEntry) registryType(card.reg.kind)?.let { return it }
-        for (role in m.roleLocals) {
-            when (role) {
-                "RouterHost", "HubHost" -> return DeviceType.Routers
-                "WorkerHost" -> return DeviceType.Workers
-                "ZorgBridge" -> return DeviceType.Bridges
+        val newcomerTypes = newcomers.map { closure(extra(listOf(it.id))) }
+
+        val tabs = hierarchy.tabClasses().mapNotNull { cls ->
+            fun related(ids: Collection<String>): Boolean =
+                cls.camera && cameras.any { c -> ids.any { n(it) in c.cameraDevices } }
+
+            val shownCameras = if (cls.camera) cameras else null
+            val shownIds = shownCameras.orEmpty().map { n(it.id) }.toSet()
+            val cs = cards.filterIndexed { i, c ->
+                cls.iri in cardTypes[i] || related(listOf(c.id, c.member.iri))
+            }.let { matching ->
+                // A standalone camera is shown once, as a camera entry with its streams.
+                if (!cls.camera) matching else matching.filterNot { c ->
+                    n(c.id) in shownIds || n(c.member.iri) in shownIds
+                }
             }
-        }
-        return DeviceType.Other
-    }
-
-    fun typeOf(n: NewInZorg, registry: DeviceRegistry): DeviceType {
-        registryType(registry.byId(n.id)?.kind)?.let { return it }
-        if (n.sources.any { it.startsWith("worker token ") }) return DeviceType.Workers
-        return DeviceType.Other
-    }
-
-    fun build(cards: List<DeviceCard>, newcomers: List<NewInZorg>, registry: DeviceRegistry): List<DeviceTab> {
-        val byCard = cards.groupBy { typeOf(it) }
-        val byNew = newcomers.groupBy { typeOf(it, registry) }
-        val tabs = DeviceType.entries.mapNotNull { t ->
-            val cs = byCard[t].orEmpty()
-            val ns = byNew[t].orEmpty()
-            if (cs.isEmpty() && ns.isEmpty()) null else DeviceTab(t.name, t.title, cs, ns)
+            val ns = newcomers.filterIndexed { i, x ->
+                cls.iri in newcomerTypes[i] || related(listOf(x.id))
+            }.let { matching ->
+                if (!cls.camera) matching else matching.filterNot { n(it.id) in shownIds }
+            }
+            val tab = DeviceTab(cls.iri, cls.label, cs, ns, shownCameras, cls.iri)
+            tab.takeIf { it.count > 0 }
         }
         return listOf(DeviceTab(ALL, "All", cards, newcomers)) + tabs
     }
