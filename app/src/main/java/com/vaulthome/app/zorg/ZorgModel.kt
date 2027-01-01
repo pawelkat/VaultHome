@@ -287,8 +287,9 @@ data class ZorgModel(
                 val types = p[Z.TYPE].orEmpty()
                 val roles = types.filter { Z.MEMBER in axisOf[it].orEmpty() }
                     .sortedBy { ROLE_ORDER.indexOf(Z.local(it)).let { i -> if (i < 0) ROLE_ORDER.size else i } }.map(::cls)
-                val natures = types.filter { t -> axisOf[t].orEmpty().any { it == Z.COMPUTING || it == Z.EMBEDDED || it == Z.CAMERA } }
-                    .sortedBy { t -> if (axisOf[t].orEmpty().any { it == Z.COMPUTING || it == Z.EMBEDDED }) 0 else 1 }.map(::cls)
+                val deviceNatures = types.filter { t -> axisOf[t].orEmpty().any { it == Z.COMPUTING || it == Z.EMBEDDED } }.map(::cls)
+                // vault:Camera is outside the computing/embedded axes; keep any existing device nature first.
+                val natures = deviceNatures + (if (Z.CAMERA in types) listOf(ZorgClass(Z.CAMERA, "Camera")) else emptyList())
                 val status = statusOf(p)
                 ZorgMember(
                     iri = iri,

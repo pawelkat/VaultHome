@@ -70,7 +70,7 @@ object Z {
         RECOMMENDED_AGENT, RECOMMENDATION,
     )
     /** Role and nature axes, plus the agent kinds (IntelligentAgent, ToolWorker), so subclasses such as zorg:AutonomousAgent count. */
-    val AXES = listOf(MEMBER, AGENT, COMPUTING, EMBEDDED, CAMERA, INTELLIGENT_AGENT, TOOL_WORKER)
+    val AXES = listOf(MEMBER, AGENT, COMPUTING, EMBEDDED, INTELLIGENT_AGENT, TOOL_WORKER)
 
     fun local(iri: String): String = iri.substringAfterLast('#').substringAfterLast('/')
 }
