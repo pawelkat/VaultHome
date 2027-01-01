@@ -123,4 +123,92 @@ class CapsCameraViewTest {
         assertEquals(url, started.data.toString())
         assertNull(streamViewIntent("file:///tmp/video"))
     }
+
+    @Test fun fallbackNamesTheDeviceAndCopiesPublishedParts() {
+        val d = data()
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) { Surface { CapsCameraSection(d) } }
+        }
+        assertEquals(2, compose.onAllNodesWithText("No address known for Sony Xperia M2 LTE (D2303)").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Host not advertised; endpoint parts as published.").assertDoesNotExist()
+        compose.onAllNodesWithText("Copy")[0].performClick()
+        val ctx: Context = RuntimeEnvironment.getApplication()
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals("rtsps · port 8554 · /live", cm.primaryClip!!.getItemAt(0).text.toString())
+    }
+
+    @Test fun rendersResolvedAndFallbackStreamPreview() {
+        var view: android.view.View? = null
+        val scroll = androidx.compose.foundation.ScrollState(0)
+        val hosts = com.vaulthome.app.caps.DeviceStreamHosts()
+        hosts.ontology(
+            """@prefix vault: <https://pawelkat.github.io/vault-ontology/ns#> .
+               @prefix vid: <https://pawelkat.github.io/vault-ontology/id/> .
+               vid:xperia-m2 a vault:Device ; vault:tailnetName "xperia-m2-opole.tailf52603.ts.net" .""",
+        )
+        val resolved = CameraCapsBuilder.of(
+            listOf(CameraCapsBuilder.Source("xperia-m2", CapsFixtures.parser().parse(CapsFixtures.res("xperia-m2-live-cameras.json"))!!)),
+            listOf("xperia-m2"), deviceHosts = hosts.map(),
+        )
+        val missing = data()
+        fun firstCamera(d: com.vaulthome.app.caps.CameraCaps) =
+            com.vaulthome.app.caps.CameraCaps(cameras = d.cameras.take(1))
+        compose.setContent {
+            view = LocalView.current
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(color = Color.Black, modifier = Modifier.fillMaxWidth()) {
+                    androidx.compose.foundation.layout.Column(
+                        Modifier.fillMaxWidth().verticalScrollForPreview(scroll).padding(12.dp),
+                    ) {
+                        androidx.compose.material3.Text(
+                            "With vault:tailnetName recorded on the device",
+                            color = Color.White,
+                        )
+                        CapsCameraSection(firstCamera(resolved))
+                        androidx.compose.material3.Text(
+                            "Current data: no device address recorded",
+                            color = Color.White,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                        CapsCameraSection(firstCamera(missing), showHeading = false)
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("rtsps://xperia-m2-opole.tailf52603.ts.net:8554/live").assertExists()
+        compose.onNodeWithText("rtsps://xperia-m2-opole.tailf52603.ts.net:8554/live/sub").assertExists()
+        assertEquals(2, compose.onAllNodesWithText("No address known for Sony Xperia M2 LTE (D2303)").fetchSemanticsNodes().size)
+
+        val out = System.getenv("VAULTHOME_CAMERA_PREVIEW_V2")
+        if (!out.isNullOrBlank()) {
+            compose.waitForIdle()
+            val v = view!!
+            val viewport = v.height
+            val totalScroll = scroll.maxValue
+            val bmp = Bitmap.createBitmap(v.width, viewport + totalScroll, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            var offset = 0
+            while (true) {
+                val target = minOf(offset, totalScroll)
+                compose.runOnIdle { kotlinx.coroutines.runBlocking { scroll.scrollTo(target) } }
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    val part = Bitmap.createBitmap(v.width, viewport, Bitmap.Config.ARGB_8888)
+                    v.draw(Canvas(part))
+                    canvas.drawBitmap(part, 0f, target.toFloat(), null)
+                }
+                if (target >= totalScroll) break
+                offset = target + viewport
+            }
+            var bottom = bmp.height - 1
+            outer@ while (bottom > 0) {
+                for (x in 0 until bmp.width) {
+                    if (bmp.getPixel(x, bottom) != android.graphics.Color.BLACK) break@outer
+                }
+                bottom--
+            }
+            val cropped = Bitmap.createBitmap(bmp, 0, 0, bmp.width, minOf(bmp.height, bottom + 13))
+            File(out).outputStream().use { cropped.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
 }

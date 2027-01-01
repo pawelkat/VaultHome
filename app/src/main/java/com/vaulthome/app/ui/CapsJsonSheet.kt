@@ -65,8 +65,14 @@ fun CapsJsonSheet(device: String, onDismiss: () -> Unit) {
     }
     val ev = ps.evidence[device] ?: ProviderMonitor.evidenceFor(device, registry)
     val hubEv = ps.evidence[device + ProviderMonitor.HUB_SUFFIX]?.takeIf { !device.endsWith(ProviderMonitor.HUB_SUFFIX) }
-    val cameraData = remember(device, ps.evidence) {
-        if (ev != null && ev.source != CapsSource.Registry) null else deviceCameraCaps(listOf(device), ps.evidence)
+    val fallbackCameras = ev == null || ev.source == CapsSource.Registry
+    val recordedHosts = rememberStreamHosts(fallbackCameras)
+    val cameraData = remember(device, ps.evidence, recordedHosts) {
+        if (!fallbackCameras) null else deviceCameraCaps(
+            listOf(device), ps.evidence, registry = registry,
+            members = (ctx.applicationContext as? VaultHomeApp)?.graph?.zorg?.state?.value?.members.orEmpty(),
+            recordedHosts = recordedHosts,
+        )
     }
     AlertDialog(
         onDismissRequest = onDismiss,
