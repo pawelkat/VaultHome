@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Renders [markdown] (no frontmatter) with Material 3 typography/colors (ported from QiMap).
  * Links go through [onLink] (caller decides safety). Obsidian wikilinks/embeds are styled; when
- * [onWikiLink] is non-null a tap passes the target note name to it. #tags are styled, not clickable.
+ * [onWikiLink] is non-null a tap passes the target note name to it. #tags are styled and, when [LocalTagClick] is provided, clickable.
  */
 @Composable
 fun MarkdownText(
@@ -51,6 +51,7 @@ fun MarkdownText(
     image: (@Composable (MdBlock.Image) -> Unit)? = null,
 ) {
     val blocks = remember(markdown) { MarkdownBlocks.parse(markdown) }
+    val onTag = LocalTagClick.current
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     fun text(spans: List<MdSpan>, style: TextStyle): AnnotatedString = buildAnnotatedString {
@@ -75,7 +76,17 @@ fun MarkdownText(
                     withStyle(wikiStyle) { append(label) }
                 }
             } else if (s.tag) {
-                withStyle(span.merge(SpanStyle(color = colors.onSurfaceVariant, background = colors.surfaceVariant))) { append(s.text) }
+                val tagStyle = span.merge(SpanStyle(color = if (onTag != null) Color(0xFF9BC4F0) else colors.onSurfaceVariant, background = colors.surfaceVariant))
+                if (onTag != null && s.url == null) {
+                    val tag = com.vaulthome.app.search.TagSearch.normalize(s.text)
+                    withLink(LinkAnnotation.Clickable(tag = "tag:" + tag, styles = TextLinkStyles(tagStyle)) { onTag(tag) }) { append(s.text) }
+                } else if (onTag != null || s.url != null) {
+                    if (s.url != null) {
+                        withLink(LinkAnnotation.Clickable(tag = s.url, styles = TextLinkStyles(tagStyle)) { onLink(s.url) }) { append(s.text) }
+                    } else withStyle(tagStyle) { append(s.text) }
+                } else {
+                    withStyle(tagStyle) { append(s.text) }
+                }
             } else if (s.url != null) {
                 withLink(
                     LinkAnnotation.Clickable(

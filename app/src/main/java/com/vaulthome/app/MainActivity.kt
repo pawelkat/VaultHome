@@ -113,7 +113,18 @@ class MainActivity : ComponentActivity() {
                     viewModel.startIndex()
                 }
             }
+            val onTagClick: (String) -> Unit = androidx.compose.runtime.remember(viewModel) {
+                { tag ->
+                    viewModel.filterByTag(tag)
+                    com.vaulthome.app.notes.NotesNav.hide()
+                    com.vaulthome.app.ui.GraphNav.hide()
+                    com.vaulthome.app.devices.DevicesNav.hide()
+                    com.vaulthome.app.ask.ProvidersNav.hide()
+                    showSettings = false
+                }
+            }
             VaultHomeTheme {
+              androidx.compose.runtime.CompositionLocalProvider(com.vaulthome.app.markdown.LocalTagClick provides onTagClick) {
                 Box(Modifier.fillMaxSize()) {
                 // Home stays in a saveable slot so its note back stack & scroll survive Settings.
                 val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -128,7 +139,9 @@ class MainActivity : ComponentActivity() {
                             openNote.value = path
                         },
                     )
-                    showDevices -> com.vaulthome.app.ui.DevicesScreen(onBack = { com.vaulthome.app.devices.DevicesNav.hide() })
+                    showDevices -> holder.SaveableStateProvider("devices") {
+                        com.vaulthome.app.ui.DevicesScreen(onBack = { com.vaulthome.app.devices.DevicesNav.hide() })
+                    }
                     showProviders -> com.vaulthome.app.ui.ProvidersScreen(onBack = { com.vaulthome.app.ask.ProvidersNav.hide() })
                     showSettings -> SettingsScreen(
                         viewModel = viewModel,
@@ -157,6 +170,7 @@ class MainActivity : ComponentActivity() {
                     com.vaulthome.app.ui.CapsJsonSheet(req.device, onDismiss = { com.vaulthome.app.ask.CapsViewer.hide() })
                 }
                 }
+              }
             }
         }
     }

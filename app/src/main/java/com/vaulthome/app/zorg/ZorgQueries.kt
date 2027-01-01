@@ -19,6 +19,7 @@ object Z {
     const val TOOL_WORKER = ZORG + "ToolWorker"
     const val COMPUTING = ZORG + "ComputingDevice"
     const val EMBEDDED = ZORG + "EmbeddedDevice"
+    const val CAMERA = VAULT + "Camera"
     const val POWER_CONTROLLER = ZORG + "PowerController"
     const val HOSTED_ON = VAULT + "hostedOn"
     const val WORKER_ID = VAULT + "workerId"

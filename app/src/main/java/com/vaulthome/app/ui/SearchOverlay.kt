@@ -139,6 +139,21 @@ fun SearchScaffold(
         com.vaulthome.app.search.HistoryItems.merge(history, sessionDoc.sessions, sessionDoc.activeId)
     }
     val close = { open = false; picker = false; showHistory = false; focusManager.clearFocus(force = true) }
+    val pendingTagSearch by viewModel.openTagSearch.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingTagSearch, askMode) {
+        if (pendingTagSearch) {
+            if (askMode) {
+                askVm.modeChanged()
+                askStore.update { it.copy(askMode = false) }
+            } else {
+                focusManager.clearFocus(force = true)
+                picker = false
+                showHistory = false
+                open = true
+                viewModel.consumeTagSearch()
+            }
+        }
+    }
     val recordSearch = { q: String ->
         if (SearchFilter.shouldSearch(q)) historyStore.record(q, QueryMode.Search)
     }
@@ -159,7 +174,7 @@ fun SearchScaffold(
             is com.vaulthome.app.search.HistoryItem.Search -> {
                 if (askMode) askVm.modeChanged()
                 askStore.update { it.copy(askMode = false) }
-                viewModel.onQueryChange(item.entry.text)
+                viewModel.newSearch(item.entry.text)
                 recordSearch(item.entry.text)
                 open = true
             }
@@ -233,8 +248,8 @@ fun SearchScaffold(
                                 }
                             }
                         }
-                    } else if (home.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
+                    } else if (home.query.isNotEmpty() || home.selectedTags.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.newSearch() }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
                     }
                 },
             )
@@ -392,39 +407,79 @@ fun SearchScaffold(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    home.chips.forEach { chip ->
-                        val c = TagPalette[chip.color % TagPalette.size]
-                        val sel = chip.tag in home.selectedTags
+                    home.selectedTags.forEachIndexed { i, tag ->
+                        val c = TagPalette[i % TagPalette.size]
                         FilterChip(
-                            selected = sel,
-                            onClick = { viewModel.toggleTag(chip.tag) },
-                            label = { Text("#${chip.tag}") },
+                            selected = true,
+                            // Already an active filter: tapping it again changes nothing.
+                            onClick = { },
+                            label = { Text("#$tag") },
                             trailingIcon = {
                                 Icon(
-                                    Icons.Filled.Close, contentDescription = "Remove #${chip.tag}",
-                                    modifier = Modifier.size(16.dp).clickable { viewModel.removeChip(chip.tag) },
+                                    Icons.Filled.Close, contentDescription = "Remove #$tag",
+                                    modifier = Modifier.size(16.dp).clickable { viewModel.removeTagFilter(tag) },
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 labelColor = c, iconColor = c, selectedContainerColor = c, selectedLabelColor = Color.Black,
                                 selectedLeadingIconColor = Color.Black, selectedTrailingIconColor = Color.Black,
                             ),
-                            border = FilterChipDefaults.filterChipBorder(enabled = true, selected = sel, borderColor = c),
+                            border = FilterChipDefaults.filterChipBorder(enabled = true, selected = true, borderColor = c),
                         )
                     }
                     IconButton(onClick = { picker = !picker }) {
                         Icon(Icons.Filled.Add, contentDescription = "Add tag chip", tint = Color(0xFFE6E6E6))
                     }
+                    if (home.selectedTags.isNotEmpty()) {
+                        androidx.compose.material3.TextButton(onClick = { viewModel.clearTagFilters() }) {
+                            Text("Clear all", color = Color(0xFFE6E6E6))
+                        }
+                        androidx.compose.material3.TextButton(onClick = { viewModel.newSearch() }) {
+                            Text("New search", color = Color(0xFF9BC4F0))
+                        }
+                    }
                 }
-                if (picker) TagPicker(viewModel, home.query, home.rawHits, home.chips.size) { tag -> viewModel.addChip(tag); picker = false }
+                val shortcuts = home.chips.filterNot { it.tag in home.selectedTags }
+                if (shortcuts.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        shortcuts.forEach { chip ->
+                            val c = TagPalette[chip.color % TagPalette.size]
+                            FilterChip(
+                                selected = false,
+                                onClick = { viewModel.addChip(chip.tag) },
+                                label = { Text("#" + chip.tag) },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Filled.Close, contentDescription = "Remove saved #" + chip.tag,
+                                        modifier = Modifier.size(16.dp).clickable { viewModel.removeChip(chip.tag) },
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(labelColor = c, iconColor = c),
+                                border = FilterChipDefaults.filterChipBorder(enabled = true, selected = false, borderColor = c),
+                            )
+                        }
+                    }
+                }
+                if (picker) TagPicker(viewModel, home.query, home.rawHits, home.chips.size + home.selectedTags.size) { tag -> viewModel.addChip(tag); picker = false }
                 if (home.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                val hasSearch = SearchFilter.shouldSearch(home.query) || (home.selectedTags.isNotEmpty() && home.query.isBlank())
                 when {
-                    !SearchFilter.shouldSearch(home.query) ->
+                    !hasSearch ->
                         Text("Type ${SearchFilter.MIN_QUERY}+ characters", color = Color(0xFF8A8A8A), style = MaterialTheme.typography.bodySmall)
-                    home.message.isNotEmpty() && home.hits.isEmpty() ->
+                    home.message.isNotEmpty() ->
                         Text(home.message, color = Color(0xFF8A8A8A), style = MaterialTheme.typography.bodySmall)
+                    home.selectedTags.isNotEmpty() ->
+                        Text(
+                            if (home.query.isBlank()) "${home.hits.size} notes with " + home.selectedTags.joinToString(" and ") { "#" + it }
+                            else "Results with " + home.selectedTags.joinToString(" and ") { "#" + it },
+                            color = Color(0xFF8A8A8A), style = MaterialTheme.typography.bodySmall,
+                        )
                 }
-                if (SearchFilter.shouldSearch(home.query)) {
+                if (hasSearch) {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(home.hits) { hit ->
                             Column(
@@ -433,7 +488,14 @@ fun SearchScaffold(
                             ) {
                                 Text(hit.path, color = Color(0xFFE6E6E6), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (hit.heading.isNotEmpty()) Text(hit.heading, color = Color(0xFF8A8A8A), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                Text(hit.snippet, color = Color(0xFFC8C8C8), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                val resultTag: (String) -> Unit = { tag -> viewModel.addChip(tag) }
+                                Text(
+                                    remember(hit.snippet, viewModel) {
+                                        com.vaulthome.app.markdown.taggedText(hit.snippet, resultTag, Color(0xFF9BC4F0))
+                                    },
+                                    color = Color(0xFFC8C8C8), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                )
+                                SearchResultTags(viewModel, hit.path)
                             }
                         }
                     }
@@ -780,3 +842,32 @@ private val SendPromptIcon: ImageVector = ImageVector.Builder(
         lineToRelative(15f, 2f); lineToRelative(-15f, 2f); close()
     }
 }.build()
+
+@Composable
+private fun SearchResultTags(viewModel: VaultHomeViewModel, path: String) {
+    val tags by androidx.compose.runtime.produceState<List<String>>(emptyList(), path) {
+        value = viewModel.resultTags(path)
+    }
+    NoteTagRow(tags, onTag = { viewModel.addChip(it) })
+}
+
+/** A compact horizontal row of clickable note tags. */
+@Composable
+internal fun NoteTagRow(tags: List<String>, onTag: (String) -> Unit, enabled: Boolean = true) {
+    if (tags.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        tags.forEach { tag ->
+            Text(
+                "#$tag",
+                color = Color(0xFF9BC4F0),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.background(Color(0xFF1A1A1A), RoundedCornerShape(8.dp))
+                    .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Filter search by #$tag") { onTag(tag) }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+}

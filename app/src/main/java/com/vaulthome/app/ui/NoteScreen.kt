@@ -259,9 +259,10 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
                     },
                 )
             } else if (raw) {
+                val rawTagClick = com.vaulthome.app.markdown.LocalTagClick.current
                 SelectionContainer {
                     Text(
-                        text = body,
+                        text = remember(body, rawTagClick) { com.vaulthome.app.markdown.taggedText(body, rawTagClick, Color(0xFF9BC4F0)) },
                         color = PageInk,
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodyMedium,
@@ -293,15 +294,23 @@ private fun NoteContent(path: String, onBack: () -> Unit, onOpenNote: (String) -
 @Composable
 fun RenderedNote(markdown: String, onLink: (String) -> Unit, onWikiLink: ((String) -> Unit)? = null) {
     val parts = remember(markdown) { MarkdownBlocks.splitFrontmatter(markdown) }
+    val onTag = com.vaulthome.app.markdown.LocalTagClick.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (parts.tags.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 parts.tags.forEach { tag ->
                     Text(
                         "#$tag",
-                        color = PageMuted,
+                        color = if (onTag != null) Color(0xFF9BC4F0) else PageMuted,
                         style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.background(Color(0xFF1A1A1A), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.background(Color(0xFF1A1A1A), RoundedCornerShape(8.dp))
+                            .then(
+                                if (onTag != null) Modifier.clickable(
+                                    role = androidx.compose.ui.semantics.Role.Button,
+                                    onClickLabel = "Filter search by #$tag",
+                                ) { onTag(tag) } else Modifier,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
             }
