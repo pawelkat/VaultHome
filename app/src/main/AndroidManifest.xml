@@ -42,7 +42,13 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="rtsp" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
             <data android:scheme="rtsps" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
             <data android:scheme="http" />
         </intent>
     </queries>
