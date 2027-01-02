@@ -31,7 +31,14 @@ data class DeviceEntry(
     val lastSeen: String? = null,
 )
 
-data class SharedConfig(val routers: List<RouterEntry>, val devices: Map<String, DeviceEntry>)
+data class SharedConfig(
+    val routers: List<RouterEntry>,
+    val devices: Map<String, DeviceEntry>,
+    internal val leaseEntries: JsonObject? = null,
+) {
+    /** This device's lease settings; throws IllegalArgumentException for invalid values. */
+    fun lease(device: String): LeaseConfig = LeaseConfig.fromEndpoints(leaseEntries, device)
+}
 
 /**
  * Shared endpoint list in the vault, [PATH] (same `app_settings/<App>/` layout as GymMonth). It syncs
@@ -106,7 +113,7 @@ object SharedEndpoints {
                 endpoint = o.str("endpoint"), tailnetName = o.str("tailnetName"), lastSeen = o.str("lastSeen"),
             )
         }
-        return SharedConfig(routers, devices)
+        return SharedConfig(routers, devices, LeaseConfig.extract(root))
     }
 
     /** Where a dial entry came from, for the Settings list. */
@@ -220,13 +227,18 @@ object SharedEndpoints {
      */
     fun mergeSelf(existing: ByteArray?, self: DeviceEntry, nowMs: Long, refreshMs: Long = LAST_SEEN_REFRESH_MS): ByteArray? {
         val nowIso = Instant.ofEpochMilli(nowMs).toString()
-        val entry = deviceJson(self.copy(lastSeen = nowIso))
+        var entry = deviceJson(self.copy(lastSeen = nowIso))
         val root: JsonObject = if (existing == null) {
             seed()
         } else {
             val parsed = parseObject(existing) ?: return null
             val old = parsed["devices"] as? JsonObject
             val oldSelf = old?.get(self.device) as? JsonObject
+            // Manual lease tuning belongs to the user: keep it, even when invalid, so it can be fixed.
+            if (oldSelf != null) {
+                val kept = LeaseConfig.FIELDS.mapNotNull { f -> oldSelf[f]?.let { f to it } }
+                if (kept.isNotEmpty()) entry = JsonObject(entry + kept)
+            }
             if (oldSelf != null && sameIgnoringLastSeen(oldSelf, entry) && !stale(oldSelf.str("lastSeen"), nowMs, refreshMs)) return null
             parsed
         }

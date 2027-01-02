@@ -159,7 +159,9 @@ class EventSyncService : Service() {
             resolveConfig = { cfg ->
                 if (!settings.useSharedEndpoints) cfg else {
                     sharedCfg = SharedEndpoints.parse((fs.read(SharedEndpoints.PATH) as? Disk.Present)?.bytes)
-                    settings.linkConfig(sharedCfg)
+                    settings.linkConfig(sharedCfg).also { resolved ->
+                        resolved.leaseWarning?.let { Log.w(TAG, it) }
+                    }
                 }
             },
             onConnected = {
