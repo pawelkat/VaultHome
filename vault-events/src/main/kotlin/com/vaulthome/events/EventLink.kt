@@ -13,6 +13,10 @@ data class LinkConfig(
     val device: String = "",
     /** Build string in the presence reply, e.g. `vaulthome 0.1.0+abc1234`. */
     val build: String = "",
+    /** Zenoh lease and keepalive count, from the shared endpoints file or defaults. */
+    val lease: LeaseConfig = LeaseConfig(),
+    /** Invalid shared lease settings: the defaults are used and this warning is logged. */
+    val leaseWarning: String? = null,
 ) {
     /**
      * Session config as `(key, json5)` inserts, same keys as Rust `net::router_config` /
@@ -23,6 +27,8 @@ data class LinkConfig(
         add("connect/endpoints" to jsonList(connect))
         if (mode != LinkMode.CLIENT) add("listen/endpoints" to jsonList(listen))
         add("scouting/multicast/enabled" to "false")
+        add("transport/link/tx/lease" to lease.leaseMs.toString())
+        add("transport/link/tx/keep_alive" to lease.keepAlive.toString())
     }
 
     private fun jsonList(items: List<String>): String {

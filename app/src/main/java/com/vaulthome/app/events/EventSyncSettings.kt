@@ -2,6 +2,7 @@ package com.vaulthome.app.events
 
 import android.content.Context
 import com.vaulthome.events.DeviceEntry
+import com.vaulthome.events.LeaseConfig
 import com.vaulthome.events.LinkConfig
 import com.vaulthome.events.LinkMode
 import com.vaulthome.events.SharedConfig
@@ -32,11 +33,20 @@ data class EventSyncSettings(
      * When [useSharedEndpoints] is on, dialable routers and other router/peer devices from
      * [SharedEndpoints.PATH] are **appended** (not a replacement); this device's own endpoint is never dialed.
      */
-    fun linkConfig(shared: SharedConfig? = null): LinkConfig = LinkConfig(
-        mode = mode,
-        connect = if (useSharedEndpoints) SharedEndpoints.connectList(connect, shared, selfEntry()) else connect,
-        listen = if (mode == LinkMode.CLIENT) emptyList() else listen,
-    )
+    fun linkConfig(shared: SharedConfig? = null): LinkConfig {
+        val lease = runCatching {
+            if (useSharedEndpoints && shared != null) shared.lease(device) else LeaseConfig()
+        }
+        val error = lease.exceptionOrNull()
+        if (error != null && error !is IllegalArgumentException) throw error
+        return LinkConfig(
+            mode = mode,
+            connect = if (useSharedEndpoints) SharedEndpoints.connectList(connect, shared, selfEntry()) else connect,
+            listen = if (mode == LinkMode.CLIENT) emptyList() else listen,
+            lease = lease.getOrDefault(LeaseConfig()),
+            leaseWarning = error?.message?.let { "$it; using default Zenoh lease" },
+        )
+    }
 
     /** How this device describes itself in the shared file. */
     fun selfEntry(): DeviceEntry {

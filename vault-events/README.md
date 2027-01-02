@@ -83,3 +83,50 @@ Rules (`SharedEndpoints`):
   not valid JSON.
 - Changes from other devices take effect at the next (re)connect.
 - No keys or secrets in this file.
+
+### Zenoh lease and keepalives
+
+Both VaultHome and VaultSearch send \`transport/link/tx/lease\` and \`transport/link/tx/keep_alive\`
+with the same rules. The defaults are a 60 000 ms lease and 4 keepalives per lease: an idle sender
+sends a keepalive every **15 s**, instead of Zenoh's own 10 000 / 4 = 2.5 s. Keeping 4 follows the
+Zenoh documentation, which recommends four messages per lease to tolerate loss, latency and jitter.
+
+Optional per-device fields in \`app_settings/VaultEvents/endpoints.json\`:
+
+\`\`\`json
+{
+  "schemaVersion": 1,
+  "routers": [
+    { "id": "box", "dialable": false, "leaseMs": 60000, "keepAlive": 4 }
+  ],
+  "devices": {
+    "s24": { "app": "VaultHome", "mode": "client", "listen": [], "leaseMs": 120000, "keepAlive": 4 }
+  }
+}
+\`\`\`
+
+- \`leaseMs\`: integer milliseconds, 1 000 to 3 600 000. Default 60 000.
+- \`keepAlive\`: integer number of keepalives per lease, 2 to 16. Default 4.
+- Each field is resolved independently: \`devices.<device>\`, then the first \`routers[]\` entry whose
+  \`id\` is that device, then the default. Restore Zenoh's former timing with \`leaseMs: 10000\` and
+  \`keepAlive: 4\`.
+- If either selected field is invalid, the runtime logs a warning and uses **both** defaults for that
+  device, so it stays connected and can receive a corrected file. Other devices' entries are ignored.
+- VaultHome preserves these fields when it rewrites its own device entry.
+
+The sender announces its lease during the handshake. It sends a keepalive after \`lease / keep_alive\`
+without sending other data. The **receiving** side closes the link if it hears nothing for the lease
+the sender announced. Both ends therefore need the change: if only the S24 is updated, the router
+still sends its own keepalives every 2.5 s to the phone. A device that disappears without closing its
+connection can take up to one lease (60 s by default) to disappear from presence.
+
+The note4c and Nitro routers run standalone \`zenohd\` 1.10.2 according to the vault notes. That daemon
+does not read \`endpoints.json\`; set the same values in its own Zenoh config and restart it, merging
+these into its existing configuration:
+
+\`\`\`json5
+transport: { link: { tx: { lease: 60000, keep_alive: 4 } } },
+\`\`\`
+
+VaultHome reads the file before each connection using its device name. Turning off "Use shared
+endpoint list" makes it use the defaults. Restart event sync to apply an edited file immediately.
